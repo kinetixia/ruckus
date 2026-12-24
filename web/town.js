@@ -9,7 +9,7 @@ import { readPlaces, kinds, isOpen, inside } from './places.js'
 import { plan, quietPlaces, links } from './fit.js'
 import { acts } from './acts.js'
 import { crowd, stepPeople, react, saw, notice } from './people.js'
-import { stepPolice, openCase, know, knownLook } from './police.js'
+import { stepPolice, openCase, know, knownLook, ground } from './police.js'
 import { stepFire, impact, ignite } from './fire.js'
 
 const TICK = 0.1
@@ -27,6 +27,7 @@ export class Town {
     if (like) for (const k of ['places', 'skipped', 'plan', 'byId', 'fits', 'quiet', 'gates', 'stations', 'wide']) this[k] = like[k]
     else if (study) this.known(study)
     else this.study(places)
+    if (!this.grid.ready) this.warm()
     this.grid.busy.fill(0); this.off = new Set(rules.off ?? []); this.ears = new Map()
     // Everything below is plain data and goes into a saved game.
     this.seed = seed >>> 0 || 1; this.time = 0; this.rest = 0; this.hour = hour; this.day = day; this.last = 0
@@ -39,7 +40,19 @@ export class Town {
     this.places = [...read.places, ...(this.rules.quiet === false ? [] : quietPlaces(this.grid, read.places))]; this.skipped = read.skipped
     this.plan = plan(this.grid, this.places, this.rules); this.gates = this.grid.gates(); this.index()
   }
+  /** Works out while the game loads what would otherwise make the first chase stutter. */
+  warm() {
+    const g = this.grid; g.zones('foot'); g.zones('car'); ground(this); g.ready = true
+    const far = this.places.filter(p => !p.squares), a = this.gates.map(n => ({ x: g.x(n), z: g.z(n) }))
+    for (let i = 0; i < 12 && far.length > 1; i++) g.path(far[(i * 7) % far.length], far[(i * 13 + 1) % far.length], i % 2 ? 'run' : 'walk')
+    for (let i = 0; i < 6 && a.length > 1; i++) g.path(a[i % a.length], a[(i + 1 + (i >> 1)) % a.length], 'car')
+  }
   index() { this.byId = new Map(this.places.map(p => [p.id, p])); this.fits = new Map(this.plan.list.map(f => [f.place + '/' + f.act, f])); this.quiet = new Set(this.places.flatMap(p => p.squares ?? [])); this.stations = this.places.filter(p => p.kind === 'police') }
+  /** The whole town as plain data for a file. `new Town(file)` and all commands read it. */
+  file(name = 'Town') {
+    const places = this.places.filter(p => !p.squares).map(p => ({ id: p.id, kind: p.kind, at: [p.x, p.y, p.z].map(v => +v.toFixed(2)), ...(p.face && { facing: p.face.map(v => +v.toFixed(3)) }), ...(p.times && { hours: p.times }), source: p.source, ...(p.ring && { ring: p.ring }), ...(p.head && { head: p.head }) }))
+    return { format: 'ruckus-town', version: 1, name, grid: this.grid.save(), places, rules: this.rules, study: this.notes() }
+  }
   /** What `study` found out, for a file, so that a game does not work it out again at every start. */
   notes() { const runs = l => { const out = []; for (const n of [...l].sort((a, b) => a - b)) { if (out.length && out.at(-2) + out.at(-1) === n) out[out.length - 1]++; else out.push(n, 1) } return out }; return { places: this.places.map(p => (p.squares ? { ...p, squares: runs(p.squares) } : p)), plan: this.plan, gates: this.gates } }
   known(s) { this.skipped = []; this.plan = s.plan; this.gates = s.gates; this.places = s.places.map(p => { if (!p.squares) return p; const squares = []; for (let i = 0; i < p.squares.length; i += 2) for (let k = 0; k < p.squares[i + 1]; k++) squares.push(p.squares[i] + k); return { ...p, squares } }); this.index() }

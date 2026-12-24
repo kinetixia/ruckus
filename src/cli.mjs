@@ -68,13 +68,12 @@ export async function main(argv, say = console.log, root = process.cwd()) {
     say(`Written to ${await keep('rules.json', JSON.stringify(rules, null, 2) + '\n')}`); return 0
   }
   if (cmd === 'map') { say(await keep('map.svg', mapSvg(town, { lang: o.lang, title: base.name }))); return 0 }
-  const clean = town.places.filter(p => !p.squares).map(p => ({ id: p.id, kind: p.kind, at: [p.x, p.y, p.z].map(v => +v.toFixed(2)), ...(p.face && { facing: p.face.map(v => +v.toFixed(3)) }), ...(p.known && { hours: p.hours.length === 1 && p.hours[0].days.length === 7 ? [p.hours[0].from, p.hours[0].to] : (Array.isArray(base.places) ? base.places : base.places.places).find(q => q.id === p.id)?.hours }), source: p.source, ...(p.ring && { ring: p.ring }), ...(p.head && { head: p.head }) }))
-  const file = await keep('town.json', JSON.stringify({ format: 'ruckus-town', version: 1, name: base.name, grid: town.grid.save(), places: clean, rules: base.rules, study: town.notes() })); say(`${file}\n${clean.length} places, ${n.length} mechanics.`); return 0
+  const ready = town.file(base.name), file = await keep('town.json', JSON.stringify(ready)); say(`${file}\n${ready.places.length} places, ${n.length} mechanics.`); return 0
 }
 
 async function install(to, target, say, root) {
   const shown = f => relative(root, f) || '.'
-  if (target === 'web') { const out = join(to, 'ruckus'), from = here('../web/'); await mkdir(out, { recursive: true }); for (const f of await readdir(from)) if (f.endsWith('.js')) await cp(new URL(f, from), join(out, f)); say(`Copied to ${shown(out)}. Load it with: import { Town } from './ruckus/index.js'`); return 0 }
+  if (target === 'web') { const out = join(to, 'ruckus'), from = here('../web/'); await mkdir(out, { recursive: true }); for (const f of await readdir(from)) if (f.endsWith('.js')) await cp(new URL(f, from), join(out, f)); say(`Copied to ${shown(out)}. In a three.js game start with: import { addRuckus } from './ruckus/game.js'`); return 0 }
   if (target === 'unity' || target === 'godot') {
     const out = join(to, target === 'unity' ? 'Assets/Ruckus' : 'ruckus'); await mkdir(out, { recursive: true })
     await cp(here('../engines/Ruckus.cs'), join(out, 'Ruckus.cs')); await cp(here('../dist/ruckus.js'), join(out, target === 'unity' ? 'ruckus.js.txt' : 'ruckus.js'))

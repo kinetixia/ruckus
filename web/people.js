@@ -76,7 +76,7 @@ export function follow(t, q, speed, dt) {
   return !q.way.length
 }
 export function stepPeople(t, dt) {
-  let ways = 3 // only a few new paths each step
+  let ways = t.time < 1 ? 3 : 1 // new paths are spread over the steps, so that no frame has to wait
   for (const q of [...t.people]) {
     if (q.role !== 'civil') continue
     const eye = q.eye ? t.who(q.eye) : null

@@ -82,22 +82,25 @@ A made-up player tries every crime with three ways out and reports where nobody 
 
 Run them with `node src/cli.mjs`, or let Claude do it.
 
-## With your map
+## In a three.js game
 
-A map made by cobblecat works as it is. For any other game you describe the ground and the doors in a short file. Alleys and yards are found from the shape of the walls.
+One call adds the town to a game that already runs. The game keeps its player, camera and loop.
 
 ```js
-import { Town } from './ruckus/index.js'
-const town = new Town({ ...await (await fetch('/town.json')).json(), hour: 14 })
-const me = town.addPlayer({ x: 0, z: 5 })
+import { addRuckus } from './ruckus/game.js'
+const ruckus = addRuckus(THREE, { scene, camera, player })
 
-me.x = player.x; me.z = player.z        // every frame
-town.step(dt)
-const offers = town.offers(me)          // what can be done here and now
-town.begin(me, offers[0])
+ruckus.update(dt)        // every frame
 ```
 
-The engine draws nothing and has no dependencies. For three.js there is a ready view with people, cars, fire, smoke and blue lights, and it takes the cars and people of kimpact if you have it. The whole town saves to plain data.
+| You have | What happens |
+| --- | --- |
+| only a scene | streets, heights and places are read from it |
+| a cobblecat map | its shops, doors and parked cars are used |
+| kimpact | cars crumple, people fall, blasts push |
+| cars of your own | they can be stolen and reported |
+
+Prompts, the police slip and a small map come with it, in English and Polish. People and cars in the distance are drawn all at once, in about fifteen draw calls. Claude connects it for you, and other engines and renderers work too.
 
 [cobblecat](https://github.com/kinetixia/cobblecat) · [kimpact](https://github.com/kinetixia/kimpact)
 
@@ -105,7 +108,8 @@ The engine draws nothing and has no dependencies. For three.js there is a ready 
 
 | | |
 | --- | --- |
-| Browser | played on a map of Bochnia, in Chromium |
+| three.js 0.188 | played on a map of Bochnia with kimpact, and in a bare test level, in Chromium |
+| `WebGPURenderer` | drawn through its WebGL 2 mode, not on a real WebGPU device |
 | Godot 4.4 with .NET | a robbery from the alarm to the arrest, without a window |
 | .NET 8 | the same engine in a console program |
 | Unity | written, never run |

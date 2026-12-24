@@ -41,15 +41,31 @@ Nie ma gwiazdek, które rosną same z siebie. Sprawa zaczyna się, gdy zgłosi j
 
 Dodaj `--lang pl`, a odpowiedzi będą po polsku.
 
-## Twoja mapa
+## Gra na three.js
 
-Mapa z cobblecat działa od razu. W każdej innej grze wystarczy krótki plik z opisem podłoża i drzwi, który Claude napisze za ciebie. Auta i ludzie z kimpact pasują bez przeróbek.
+Jedno wywołanie dodaje miasto do gry, która już działa. Gracz, kamera i pętla gry zostają Twoje.
+
+```js
+import { addRuckus } from './ruckus/game.js'
+const ruckus = addRuckus(THREE, { scene, camera, player, lang: 'pl' })
+
+ruckus.update(dt)        // co klatkę
+```
+
+| Masz | Co się dzieje |
+| --- | --- |
+| tylko scenę | ulice, wysokości i miejsca są czytane prosto z niej |
+| mapę z cobblecat | działają jej sklepy, drzwi i zaparkowane auta |
+| kimpact | auta się gną, ludzie upadają, wybuchy odpychają |
+| własne auta | można je ukraść i zgłosić |
+
+Podpowiedzi, policyjna kartka i mapka są w zestawie. Claude podłączy to za Ciebie.
 
 [cobblecat](https://github.com/kinetixia/cobblecat) · [kimpact](https://github.com/kinetixia/kimpact)
 
 ## Co sprawdzone
 
-- Przeglądarka: sprawdzone w grze na mapie Bochni, w Chromium.
+- three.js 0.188: sprawdzone na mapie Bochni razem z kimpact i na pustym poziomie testowym, w Chromium. `WebGPURenderer` tylko w trybie WebGL 2.
 - Godot 4.4 z .NET: cały napad od alarmu do zatrzymania, bez okna.
 - Unity: napisane, ale nieuruchomione. Wersji dla Unreal nie ma.
 - Niesprawdzone: płynność na prawdziwych kartach graficznych i telefonach oraz miasta dużo większe niż pół kilometra.

@@ -2,13 +2,16 @@
 //   const view = new TownView(THREE, scene, town, { groundAt, ...models })
 //   every frame after town.step(dt): view.update(camera, dt)
 // `person(q)` and `car(c)` make your own models. Each returns { group, update(thing, spot, dt, distance), dispose() }.
-// Without them simple figures stand in. With kimpact in the game, use the models from ./kimpact.js.
+// They are used for whoever is close (`rich`: { people: [metres, most], cars: [metres, most] }), simple figures drawn all at once
+// stand in for the rest, and for everybody when there are no models. With kimpact in the game, use the models from ./kimpact.js.
+import { Crowd } from './crowd.js'
+
 export class TownView {
-  constructor(THREE, scene, town, { person, car, groundAt = (x, z) => town.grid.height(x, z), pumps = true, lights = true, own = () => false } = {}) {
+  constructor(THREE, scene, town, { person, car, groundAt = (x, z) => town.grid.height(x, z), pumps = true, lights = true, own = () => false, renderer, rich } = {}) {
     Object.assign(this, { T: THREE, scene, town, groundAt, own }); const T = THREE
-    this.makePerson = person ?? (q => plainPerson(T, q)); this.makeCar = car ?? (c => plainCar(T, c)); this.drawn = new Map(); this.time = 0
-    this.root = new T.Group(); scene.add(this.root)
-    this.flames = puffs(T, 420, true); this.smoke = puffs(T, 260, false); this.root.add(this.smoke.mesh, this.flames.mesh)
+    this.makePerson = person; this.makeCar = car; this.rich = { people: [24, 10], cars: [28, 4], ...rich }; this.drawn = new Map(); this.time = 0
+    this.root = new T.Group(); this.root.name = 'ruckus'; this.root.userData.ruckus = false; scene.add(this.root); this.crowd = new Crowd(T, this.root)
+    const make = renderer?.isWebGPURenderer ? plainPuffs : puffs; this.flames = make(T, 420, true); this.smoke = make(T, 260, false); this.root.add(this.smoke.mesh, this.flames.mesh)
     this.pools = new Map(); this.pool = new T.MeshPhysicalMaterial({ color: '#15110d', roughness: 0.08, metalness: 0.2, iridescence: 1, iridescenceIOR: 1.6, transparent: true, opacity: 0.82, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }); this.disc = new T.CircleGeometry(1, 40).rotateX(-Math.PI / 2)
     this.glow = new T.PointLight('#ff8a3c', 0, 40, 1.6); this.root.add(this.glow); this.flash = 0
     this.water = new T.Mesh(new T.CylinderGeometry(0.05, 0.3, 1, 8, 1, true).translate(0, 0.5, 0), new T.MeshBasicMaterial({ color: '#dcecf2', transparent: true, opacity: 0.45, depthWrite: false })); this.water.visible = false; this.root.add(this.water)
@@ -17,17 +20,28 @@ export class TownView {
     this.off = town.on('blast', e => this.blast(e))
   }
   blast(e) { const y = this.groundAt(e.x, e.z); this.flash = 1; this.flashAt = { x: e.x, y: y + 2.5, z: e.z, k: e.power }; for (let i = 0; i < 70 * Math.min(2, e.power); i++) { const a = Math.random() * 6.28, up = Math.random(), v = (4 + 9 * Math.random()) * (0.6 + e.power * 0.25); this.flames.add(e.x, y + 0.5, e.z, Math.cos(a) * v * (1 - up * 0.6), 2 + up * v, Math.sin(a) * v * (1 - up * 0.6), 0.5 + Math.random() * 0.7, 0.9 + e.power * 0.6) } for (let i = 0; i < 45; i++) { const a = Math.random() * 6.28, v = 1 + 5 * Math.random(); this.smoke.add(e.x, y + 1, e.z, Math.cos(a) * v, 2 + 4 * Math.random(), Math.sin(a) * v, 3 + 4 * Math.random(), 2.4) } }
-  sync(list, make, dt, eye, seen) {
+  sync(list, make, [near, most], plain, dt, eye, seen) {
+    const close = []
     for (const o of list) {
       if (this.own(o)) continue
-      seen.add(o.id); let v = this.drawn.get(o.id)
-      if (!v) { v = make(o); this.drawn.set(o.id, v); this.root.add(v.group) }
-      const s = this.town.shown(o), d = Math.hypot(s.x - eye.x, s.z - eye.z); s.y = d < 70 ? this.groundAt(s.x, s.z) : s.y; v.group.visible = d < 170; if (v.group.visible) v.update(o, s, dt, d)
+      const s = this.town.shown(o), d = Math.hypot(s.x - eye.x, s.z - eye.z), v = this.drawn.get(o.id); if (v) { seen.add(o.id); v.group.visible = false }
+      if (d > 170) continue
+      if (d < 70) s.y = this.groundAt(s.x, s.z)
+      if (make && d < near + (v?.on ? 5 : 0)) close.push({ o, s, d, v }); else { if (v) v.on = false; plain(o, s) }
+    }
+    if (close.length > most) close.sort((a, b) => a.d - b.d - (a.v?.on ? 1.5 : 0) + (b.v?.on ? 1.5 : 0))
+    let made = 0
+    for (const [i, c] of close.entries()) {
+      // New models are built one per frame, so that a crowd around the corner does not stop the game.
+      if (i >= most || (!c.v && made++ > 0 && this.time > 0.5)) { if (c.v) c.v.on = false; plain(c.o, c.s); continue }
+      let v = c.v; if (!v) { v = make(c.o); this.drawn.set(c.o.id, v); this.root.add(v.group); seen.add(c.o.id) }
+      v.on = v.group.visible = true; v.update(c.o, c.s, dt, c.d)
     }
   }
   update(camera, dt) {
     const { town: t, T } = this, eye = camera.getWorldPosition((this.eye ??= new T.Vector3())), seen = new Set(); this.time += dt
-    this.sync(t.people, this.makePerson, dt, eye, seen); this.sync(t.cars, this.makeCar, dt, eye, seen)
+    const w = this.crowd; w.begin(dt)
+    this.sync(t.people, this.makePerson, this.rich.people, (o, s) => w.person(o, s), dt, eye, seen); this.sync(t.cars, this.makeCar, this.rich.cars, (o, s) => w.car(o, s), dt, eye, seen); w.end()
     for (const [id, v] of this.drawn) if (!seen.has(id)) { this.root.remove(v.group); v.dispose?.(); this.drawn.delete(id) }
     // Fire and smoke.
     let big = null
@@ -45,7 +59,7 @@ export class TownView {
     const near = t.units.map(u => t.car(u.car)).filter(c => c && t.units.find(u => u.car === c.id).does !== 'patrol' && t.units.find(u => u.car === c.id).does !== 'leave').sort((a, b) => Math.hypot(a.x - eye.x, a.z - eye.z) - Math.hypot(b.x - eye.x, b.z - eye.z))
     this.beacons.forEach((l, i) => { const c = near[i], on = c && (this.time * 2.2 + i * 0.37) % 1 < 0.5; l.intensity = on ? 90 : 0; if (c) l.position.set(c.x, this.groundAt(c.x, c.z) + 2.3, c.z) })
   }
-  dispose() { this.off(); this.scene.remove(this.root); for (const v of this.drawn.values()) v.dispose?.(); this.drawn.clear() }
+  dispose() { this.off(); this.scene.remove(this.root); for (const v of this.drawn.values()) v.dispose?.(); this.drawn.clear(); this.crowd.dispose() }
 }
 
 // Soft round sprites, drawn in one go.
@@ -64,6 +78,19 @@ function puffs(T, most, hot) {
   } }
 }
 
+// The same without a shader of its own, for WebGPURenderer. Sprites cannot fade one by one there, so they shrink away.
+function plainPuffs(T, most, hot) {
+  const n = 64, px = new Uint8Array(n * n * 4); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const d = Math.hypot(i - n / 2 + 0.5, j - n / 2 + 0.5) / (n / 2), a = Math.max(0, 1 - d) ** 1.5; px.set([255, 255, 255, a * 255], (j * n + i) * 4) }
+  const map = new T.DataTexture(px, n, n); map.magFilter = map.minFilter = T.LinearFilter; map.needsUpdate = true
+  const mesh = new T.InstancedMesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false, opacity: hot ? 0.8 : 0.5, blending: hot ? T.AdditiveBlending : T.NormalBlending }), most), M = new T.Matrix4(), P = new T.Vector3(), Z = new T.Vector3(), C = new T.Color(); mesh.setColorAt(0, C); mesh.count = 0; mesh.frustumCulled = false; mesh.renderOrder = hot ? 6 : 5
+  let list = []
+  return { mesh, add(x, y, z, vx, vy, vz, life, size) { if (list.length < most) list.push({ x, y, z, vx, vy, vz, life, size, t: 0 }) }, step(dt, camera) {
+    list = list.filter(p => (p.t += dt) < p.life)
+    list.forEach((p, i) => { const k = p.t / p.life, drag = Math.exp(-dt * (hot ? 1.6 : 0.5)); p.vx *= drag; p.vz *= drag; p.vy *= hot ? drag : 0.995; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; const s = p.size * (hot ? 1.1 * (1 - k) : (0.7 + 1.9 * k) * Math.min(1, (1 - k) * 3)); M.compose(P.set(p.x, p.y, p.z), camera.quaternion, Z.setScalar(Math.max(s, 1e-3))); mesh.setMatrixAt(i, M); mesh.setColorAt(i, hot ? C.setRGB(1, 0.7 - 0.5 * k, 0.25 * (1 - k)) : C.setRGB(0.1, 0.095, 0.09)) })
+    mesh.count = list.length; mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true
+  } }
+}
+
 export function pumpModel(T) {
   const g = new T.Group(), M = (color, o) => new T.MeshStandardMaterial({ color, roughness: 0.5, ...o }), add = (geo, mat, x, y, z) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; g.add(m); return m }, B = (x, y, z) => new T.BoxGeometry(x, y, z), body = M('#eceae4', { roughness: 0.35 }), band = M('#d6246e', { roughness: 0.3 }), dark = M('#191a1d', { roughness: 0.25 })
   add(B(2.6, 0.16, 1.1), M('#a9a69e', { roughness: 0.95 }), 0, 0.08, 0); add(B(0.95, 1.55, 0.5), body, 0, 0.94, 0); add(B(0.99, 0.34, 0.54), band, 0, 1.88, 0); add(B(0.97, 0.12, 0.52), band, 0, 0.3, 0)
@@ -73,19 +100,4 @@ export function pumpModel(T) {
   }
   for (const x of [-1.15, 1.15]) add(new T.CylinderGeometry(0.06, 0.06, 0.9, 14), M('#e0a51d', { metalness: 0.2 }), x, 0.55, 0)
   return g
-}
-
-// Stand-ins for a game without models of its own.
-function plainPerson(T, q) {
-  const g = new T.Group(), M = c => new T.MeshStandardMaterial({ color: c, roughness: 0.9 }), top = M(q.top), low = M(q.bottom), skin = M(q.skin ?? '#c99a7c'), h = (q.tall ?? 1.75) / 1.75, part = (r, l, m, x, y) => { const p = new T.Group(), b = new T.Mesh(new T.CapsuleGeometry(r, l, 4, 10), m); b.position.y = -l / 2; b.castShadow = true; p.position.set(x, y, 0); p.add(b); g.add(p); return p }
-  const body = part(0.17, 0.4, top, 0, 1.33), legs = [part(0.08, 0.68, low, -0.1, 0.84), part(0.08, 0.68, low, 0.1, 0.84)], arms = [part(0.055, 0.5, top, -0.26, 1.4), part(0.055, 0.5, top, 0.26, 1.4)], head = new T.Mesh(new T.SphereGeometry(0.12, 18, 14), skin); head.position.y = 1.64; head.castShadow = true; g.add(head); if (q.hat) { const c = new T.Mesh(new T.CylinderGeometry(0.13, 0.135, 0.09, 18), M(q.hat)); c.position.y = 1.74; g.add(c) } g.scale.setScalar(h)
-  let phase = 0
-  return { group: g, update(q, s, dt) { phase += q.speed * dt * 2.6; const k = Math.min(1, q.speed / 1.4) * 0.55, w = Math.sin(phase) * k; g.position.set(s.x, s.y, s.z); g.rotation.set(q.does === 'down' ? -Math.PI / 2 : 0, s.a, 0, 'YXZ'); if (q.does === 'down') g.position.y += 0.18; legs[0].rotation.x = w; legs[1].rotation.x = -w; arms[0].rotation.x = q.does === 'freeze' ? 2.9 : -w; arms[1].rotation.x = q.does === 'freeze' ? 2.9 : q.does === 'call' ? 2.4 : w; body.rotation.x = q.does === 'cower' ? -0.5 : 0; top.color.set(q.top); low.color.set(q.bottom) }, dispose() { for (const m of [top, low, skin]) m.dispose() } }
-}
-function plainCar(T, c) {
-  const g = new T.Group(), paint = new T.MeshPhysicalMaterial({ color: c.color, roughness: 0.35, clearcoat: 1 }), dark = new T.MeshStandardMaterial({ color: '#111214', roughness: 0.4 }), van = c.model === 'Van', B = (x, y, z, m, px, py, pz) => { const b = new T.Mesh(new T.BoxGeometry(x, y, z), m); b.position.set(px, py, pz); b.castShadow = true; g.add(b); return b }
-  B(1.78, 0.62, van ? 5 : 4.3, paint, 0, 0.62, 0); B(1.6, van ? 1.2 : 0.52, van ? 3.9 : 2.1, dark, 0, van ? 1.5 : 1.16, van ? 0.4 : 0.2); for (const x of [-0.82, 0.82]) for (const z of [-1.35, 1.35]) { const w = new T.Mesh(new T.CylinderGeometry(0.32, 0.32, 0.2, 20).rotateZ(Math.PI / 2), dark); w.position.set(x, 0.32, z); g.add(w) }
-  const bar = c.role !== 'civil' && B(1, 0.12, 0.26, new T.MeshBasicMaterial({ color: '#2f62ff' }), 0, van ? 2.16 : 1.48, 0.1)
-  let time = 0
-  return { group: g, update(c, s, dt) { time += dt; g.position.set(s.x, s.y, s.z); g.rotation.y = s.a; paint.color.set(c.wreck ? '#1a1715' : c.color); if (bar) bar.material.color.set(time * 2.2 % 1 < 0.5 ? '#4d7bff' : '#101c44') }, dispose() { paint.dispose(); dark.dispose() } }
 }

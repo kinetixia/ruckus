@@ -12,6 +12,7 @@ Command: `node "${CLAUDE_PLUGIN_ROOT}/src/cli.mjs"`. Run it in the user's projec
 It needs the ground (walls, footways, roads) and a list of places.
 
 - **A cobblecat map in the project:** nothing to do. The newest `<name>-places.json` with its `-solid.glb` is found by itself.
+- **A three.js game without such a map:** go to 3a, the streets can be read from the running scene.
 - **Any other game:** write `town.mjs` and pass `--town town.mjs` to every command. Take the numbers from the level itself, never invent a layout.
 
 ```js
@@ -44,9 +45,41 @@ Show the user the few most interesting findings, not the whole table.
 
 `head` is extra seconds before the police set off. `acts` replaces the choice for one place.
 
-## 3a. JavaScript games
+## 3a. three.js games
 
-`install <source folder>` copies the modules to `ruckus/`, and `bake` writes `.ruckus/town.json`, which the game loads. Copy that file to where the game serves its assets.
+`install <source folder>` copies the modules to `ruckus/`, and `bake` writes `.ruckus/town.json`. Copy that file to where the game serves its assets. `addRuckus` does the rest. The game keeps its own player, camera, loop and renderer.
+
+```js
+import { addRuckus } from './ruckus/game.js'
+const ruckus = addRuckus(THREE, {
+  scene, camera, player, renderer,                    // player: the Object3D that walks
+  town: await (await fetch('/town.json')).json(),
+  clothes: { top: '#8a3b2a', bottom: '#2b3038' },     // colours the player really wears, witnesses describe them
+  lang: 'en', hour: 14,
+  on: { enter: (car, object) => {}, leave: spot => {}, move: spot => {} }
+})
+await ruckus.ready                                    // behind the loading screen
+
+// every frame, after moving the player and before rendering
+if (ruckus.car) ruckus.drive({ throttle, brake, steer, handbrake })   // instead of walking
+else ruckus.pushOut(player.position)                  // keeps the player out of cars
+ruckus.update(dt)
+```
+
+- **The game has no cobblecat map and its level exists only in three.js:** leave out `town`. The streets are then read from the scene: everything one can walk to from the player's place. Meshes or materials called road, street, asphalt, ulica or jezdnia are roads, or give `read: { roads: [{ line: [[x, z], ...], width: 7 }] }`. Objects called after what they are (`shop_1`, `Bank`, `petrol station`) or with `userData.place = 'shop'` are places. `read` also takes `radius` (220), `cell`, `bounds`, `skip` (things that move), `kind(mesh)` and `places`. Use `userData.ruckus = false` for what should be ignored. Check it: there must be roads that lead to the edge, and the places at the right doors. For `plan`, `links` and `play`, save `JSON.stringify(ruckus.town.file('Name'))` from the running game as `.ruckus/town.json`.
+- **A player with a physics body or a character controller:** `move` is called when the town puts the player somewhere else (arrest, hospital, getting out). Move the body there too, or it jumps back.
+- `front: '+z'` when the character model looks along +z, as many downloaded ones do. If the police look the wrong way past the player, this is why.
+- **Cars of the game:** `ruckus.addCar(object, { model: 'Sedan', color })`. The town knows them, the game draws and drives them. `model` is Hatchback, Sedan, Van or Tiny.
+- **With cobblecat:** pass `city` from `loadCity`. Its parked cars can then be stolen, and heights come from the map.
+- **With kimpact:** pass `physics` and `kimpact: { ...kimpact, Look, PersonView }`, where `kimpact` is all of `kimpact/index.js`, and `look` if the game has one. Step the physics yourself before `ruckus.update(dt)`. The player's car and the parked ones around it are then real, whoever is run over falls, blasts push. If kimpact puts the map into the physics with `addCity`, tell it to leave out the cars.
+- **Prompts, police slip and map** come with it, E and 1 to 3 or a tap choose. `hud: { map: false, slip: false, purse: false, coin: v => '...' }` leaves parts out, colours are CSS variables (`--ruckus-light`, `--ruckus-crime`, `--ruckus-dark`, `--ruckus-font`). With `hud: false` draw your own from `ruckus.offers()` and call `ruckus.act(offer)`. `keys: false` if E is taken.
+- **Models of the game:** `person(q)` and `car(c)` return `{ group, update(thing, spot, dt, distance), dispose() }`. They are used for the nearest ones only (`rich: { people: [24, 10], cars: [28, 4] }` is metres and how many), everybody else is drawn in about fifteen calls. Lower it for phones.
+- `WebGPURenderer` works when you pass `renderer`.
+- `ruckus.town` is the town below, `ruckus.me` the player in it, `ruckus.save()` and `ruckus.load(data)` the saved game, `ruckus.dispose()` removes all of it.
+
+## 3b. Other JavaScript games
+
+The same files without three.js. The game draws everything itself.
 
 ```js
 import { Town, say } from './ruckus/index.js'
@@ -72,11 +105,9 @@ const job = town.doing(me)                            // job.at / job.takes for 
 - What the game adds on its own is reported: `town.crime(me, { kind: 'shooting', level: 4, sight: 60, noise: 90 })`, `town.hurt(person, 30)`, `town.impact(x, z, kilonewtons, me)` for a crash, `town.ignite(x, z)`.
 - What a person does is in `does`: `walk stand look freeze flee call cower down`. Give at least freeze (hands up), call (phone) and flee their own animation, or the player cannot see what is going on.
 - `town.save()` is plain data, `town.load(data)` goes on exactly from there. Fixed steps and one seed make every run repeatable.
-- In three.js, `new TownView(THREE, scene, town)` from `ruckus/three.js` draws everybody, fire, smoke, pumps and blue lights: call `view.update(camera, dt)` after `town.step(dt)`. Your own models go in as `person(q)` and `car(c)`. With kimpact installed, `kimpactModels` from `ruckus/kimpact.js` gives you both, with hands up, phone and cowering.
-- With a cobblecat map, `adoptCars(city, town)` from `ruckus/cobblecat.js` turns its parked cars into real ones that can be stolen. Its first lines show how. Leave out `parkCars` then.
-- With kimpact: `on: (name, e) => name === 'crash' && town.impact(e.at.x, e.at.z, e.g * 15, me)`, and on `blast` throw things with `physics.blast`.
+- In three.js, `TownView` from `ruckus/three.js` is the drawing part of `addRuckus` alone.
 
-## 3b. Godot, Unity and other .NET engines
+## 3c. Godot, Unity and other .NET engines
 
 `install <project folder> --for godot` or `--for unity` copies the same engine with C# around it, `bake` writes the town file, copy it next to the script. It needs the NuGet package Jint 4. The node `RuckusTown` draws your scenes for people and cars and sends the event `Happened`. It works on a thread of its own. For other .NET programs use `Ruckus.LiveTown` from `Ruckus.cs`. For Unreal there is no version, say so.
 

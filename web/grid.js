@@ -2,18 +2,21 @@
 export const WALL = 0, FOOT = 1, ROAD = 2
 const NEAR = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]]
 
-// A heap of squares ordered by cost.
+const EAGER = 1.25 // a search that leans towards its goal looks at far fewer squares, for ways a little longer
+
+// A heap of squares ordered by cost. One is kept for all searches, so that they leave no garbage behind.
 class Heap {
-  constructor() { this.k = []; this.v = [] }
-  get size() { return this.k.length }
+  constructor(n = 1024) { this.k = new Float64Array(n); this.v = new Int32Array(n); this.size = 0 }
+  clear() { this.size = 0; return this }
   push(key, value) {
+    if (this.size === this.k.length) { const k = new Float64Array(this.size * 2), v = new Int32Array(this.size * 2); k.set(this.k); v.set(this.v); this.k = k; this.v = v }
     const { k, v } = this
-    let i = k.length
+    let i = this.size++
     while (i > 0) { const up = (i - 1) >> 1; if (k[up] <= key) break; k[i] = k[up]; v[i] = v[up]; i = up }
     k[i] = key; v[i] = value
   }
   pop() {
-    const { k, v } = this, top = v[0], key = k.pop(), value = v.pop(), n = k.length
+    const { k, v } = this, top = v[0], n = --this.size, key = k[n], value = v[n]
     if (n) {
       let i = 0
       for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && k[c + 1] < k[c]) c++; if (k[c] >= key) break; k[i] = k[c]; v[i] = v[c]; i = c }
@@ -23,10 +26,24 @@ class Heap {
   }
 }
 
+/** Houses are often only walls. What lies between them and cannot be reached is the inside, and counts as wall too. */
+export function fillInside(kind, w, h) {
+  const seen = new Uint8Array(w * h)
+  for (let n = 0; n < kind.length; n++) {
+    if (seen[n] || kind[n] === WALL) continue
+    const part = [n]; let open = false; seen[n] = 1
+    for (let k = 0; k < part.length; k++) {
+      const m = part[k], i = m % w; if (kind[m] === ROAD || i === 0 || i === w - 1 || m < w || m >= w * (h - 1)) open = true
+      for (const o of [i && m - 1, i < w - 1 && m + 1, m - w, m + w]) if (o > 0 && o < kind.length && !seen[o] && kind[o] !== WALL) { seen[o] = 1; part.push(o) }
+    }
+    if (!open) for (const m of part) kind[m] = WALL
+  }
+}
+
 export class Grid {
   constructor({ x0, z0, cell, w, h, kind, y = null }) {
     Object.assign(this, { x0, z0, cell, w, h, kind, y })
-    this.room = this.measureRoom(); this.busy = new Uint8Array(w * h); this.cost = new Float64Array(w * h); this.from = new Int32Array(w * h); this.mark = new Int32Array(w * h); this.round = 0
+    this.room = this.measureRoom(); this.busy = new Uint8Array(w * h); this.cost = new Float64Array(w * h); this.from = new Int32Array(w * h); this.mark = new Int32Array(w * h); this.round = 0; this.heap = new Heap(); this.tolls = {}
   }
 
   /** `at(x, z)` answers what is there: 'wall', 'foot', 'road', or { kind, y } with the height. */
@@ -62,17 +79,7 @@ export class Grid {
     for (const o of shape) if (!o.building) paint(o, (i, top) => { if (top > y[i] - 0.02) { y[i] = Math.max(y[i], top); kind[i] = o.road ? ROAD : FOOT } }, 0)
     for (const o of shape) if (o.building) paint(o, i => { kind[i] = WALL }, 0.15)
     for (let i = 0; i < y.length; i++) if (y[i] === -Infinity) y[i] = 0
-    // Houses are only walls in the file. What lies between them and cannot be reached is the inside, and counts as wall too.
-    const seen = new Uint8Array(w * h)
-    for (let n = 0; n < kind.length; n++) {
-      if (seen[n] || kind[n] === WALL) continue
-      const part = [n]; let open = false; seen[n] = 1
-      for (let k = 0; k < part.length; k++) {
-        const m = part[k], i = m % w; if (kind[m] === ROAD || i === 0 || i === w - 1 || m < w || m >= w * (h - 1)) open = true
-        for (const o of [i && m - 1, i < w - 1 && m + 1, m - w, m + w]) if (o > 0 && o < kind.length && !seen[o] && kind[o] !== WALL) { seen[o] = 1; part.push(o) }
-      }
-      if (!open) for (const m of part) kind[m] = WALL
-    }
+    fillInside(kind, w, h)
     return new Grid({ x0, z0, cell, w, h, kind, y })
   }
 
@@ -92,23 +99,43 @@ export class Grid {
   free(x, z) { const n = this.index(x, z); return n >= 0 && this.kind[n] !== WALL }
 
   // How hard a square is to cross. Drivers stay off the pavement unless they must, walkers prefer it.
-  toll(n, mode) {
-    const k = this.kind[n]
-    if (k === WALL) return 0
-    if (mode === 'car') return this.room[n] * this.cell < 1.5 ? 0 : (k === ROAD ? (this.room[n] * this.cell < 2.5 ? 1.6 : 1) : 5) + (this.busy[n] ? 8 : 0)
-    if (mode === 'run') return this.room[n] < 2 ? 1.3 : 1
-    return (k === ROAD ? 3 : 1) * (this.room[n] < 2 ? 1.5 : 1)
+  toll(n, mode) { const t = (this.tolls[mode] ?? this.measureTolls(mode))[n]; return t && mode === 'car' && this.busy[n] ? t + 8 : t }
+  measureTolls(mode) {
+    const { kind, room, cell } = this, out = new Float32Array(kind.length)
+    for (let n = 0; n < out.length; n++) {
+      const k = kind[n]
+      if (k === WALL) continue
+      if (mode === 'car') out[n] = room[n] * cell < 1.5 ? 0 : k === ROAD ? (room[n] * cell < 2.5 ? 1.6 : 1) : 5
+      else if (mode === 'run') out[n] = room[n] < 2 ? 1.3 : 1
+      else out[n] = (k === ROAD ? 3 : 1) * (room[n] < 2 ? 1.5 : 1)
+    }
+    return (this.tolls[mode] = out)
+  }
+  /** One bit for each of the eight neighbours that can be stepped to: no wall, no cut corner, no ledge. */
+  get doors() {
+    if (this.open) return this.open
+    const { w, h, kind, y, cell } = this, out = new Uint8Array(w * h)
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const n = j * w + i; let bits = 0
+      if (kind[n]) for (let k = 0; k < 8; k++) {
+        const [di, dj, d] = NEAR[k], x = i + di, z = j + dj, m = z * w + x
+        if (x < 0 || z < 0 || x >= w || z >= h || !kind[m] || (di && dj && (!kind[j * w + x] || !kind[z * w + i])) || (y && Math.abs(y[m] - y[n]) > 0.75 * cell * d)) continue
+        bits |= 1 << k
+      }
+      out[n] = bits
+    }
+    return (this.open = out)
   }
 
   /** Squares joined by a way carry the same number. */
   zones(mode) {
     const key = mode === 'car' ? 'car' : 'foot'
     if (this.zoned?.[key]) return this.zoned[key]
-    const { w, h } = this, out = new Int32Array(w * h), line = new Int32Array(w * h); let id = 0
+    const { w, h, doors } = this, out = new Int32Array(w * h), line = new Int32Array(w * h); let id = 0
     for (let s = 0; s < out.length; s++) {
       if (out[s] || !this.pass(s, key)) continue
       out[s] = ++id; line[0] = s
-      for (let a = 0, b = 1; a < b; a++) { const n = line[a], i = n % w, j = (n - i) / w; for (const [di, dj] of NEAR) { const x = i + di, y = j + dj, m = y * w + x; if (x < 0 || y < 0 || x >= w || y >= h || out[m] || !this.pass(m, key) || (di && dj && (!this.kind[j * w + x] || !this.kind[y * w + i])) || (this.y && Math.abs(this.y[m] - this.y[n]) > 0.75 * this.cell * (di && dj ? Math.SQRT2 : 1))) continue; out[m] = id; line[b++] = m } }
+      for (let a = 0, b = 1; a < b; a++) { const n = line[a]; for (let k = 0; k < 8; k++) { if (!(doors[n] >> k & 1)) continue; const m = n + NEAR[k][0] + NEAR[k][1] * w; if (out[m] || !this.pass(m, key)) continue; out[m] = id; line[b++] = m } }
     }
     this.zoned = { ...this.zoned, [key]: out }
     return out
@@ -137,22 +164,23 @@ export class Grid {
   path(a, b, mode = 'walk', most = 90000) {
     const s = this.nearest(a.x, a.z, mode), e = s < 0 ? -1 : this.nearest(b.x, b.z, mode, mode === 'car' ? 40 : 14, s)
     if (s < 0 || e < 0) return null
-    const { w, h, cost, from, mark } = this, round = ++this.round, heap = new Heap(), ex = e % w, ey = Math.floor(e / w), rest = n => { const dx = Math.abs((n % w) - ex), dy = Math.abs(Math.floor(n / w) - ey); return Math.max(dx, dy) + 0.4142 * Math.min(dx, dy) }
-    cost[s] = 0; from[s] = -1; mark[s] = round; heap.push(rest(s), s)
+    const { w, cost, from, mark, doors, busy } = this, tolls = this.tolls[mode] ?? this.measureTolls(mode), car = mode === 'car', round = ++this.round, heap = this.heap.clear(), ex = e % w, ey = Math.floor(e / w), rest = n => { const x = n % w, dx = Math.abs(x - ex), dy = Math.abs((n - x) / w - ey); return dx > dy ? dx + 0.4142 * dy : dy + 0.4142 * dx }
+    const hop = NEAR.map(([i, j]) => i + j * w)
+    cost[s] = 0; from[s] = -1; mark[s] = round; heap.push(rest(s) * EAGER, s)
     let near = s, least = rest(s), steps = 0
     while (heap.size && steps++ < most) {
       const n = heap.pop()
       if (n === e) { near = e; break }
-      const r = rest(n), i = n % w, j = (n - i) / w
-      if (r < least) { least = r; near = n }
-      for (const [di, dj, d] of NEAR) {
-        const x = i + di, y = j + dj
-        if (x < 0 || y < 0 || x >= w || y >= h) continue
-        const m = y * w + x, t = this.toll(m, mode)
-        if (!t || (di && dj && (!this.kind[j * w + x] || !this.kind[y * w + i])) || (this.y && Math.abs(this.y[m] - this.y[n]) > 0.75 * this.cell * d)) continue
-        const c = cost[n] + t * d
+      const base = cost[n], way = doors[n]
+      for (let k = 0; k < 8; k++) {
+        if (!(way >> k & 1)) continue
+        const m = n + hop[k]; let t = tolls[m]
+        if (!t) continue
+        if (car && busy[m]) t += 8
+        const c = base + (k < 4 ? t : t * Math.SQRT2)
         if (mark[m] === round && cost[m] <= c + 1e-9) continue
-        mark[m] = round; cost[m] = c; from[m] = n; heap.push(c + rest(m), m)
+        const r = rest(m); if (r < least) { least = r; near = m }
+        mark[m] = round; cost[m] = c; from[m] = n; heap.push(c + r * EAGER, m)
       }
     }
     if (near !== e && least * this.cell > 12) return null
@@ -179,17 +207,16 @@ export class Grid {
 
   /** Metres of way from the nearest of `starts` (squares) to every square, up to `far`. Infinity where nobody gets. */
   spread(starts, mode = 'run', far = Infinity) {
-    const { w, h } = this, out = new Float32Array(w * h).fill(Infinity), heap = new Heap()
+    const { w, h, doors } = this, out = new Float32Array(w * h).fill(Infinity), heap = this.heap.clear()
     for (const s of starts) if (s >= 0) { out[s] = 0; heap.push(0, s) }
     while (heap.size) {
-      const n = heap.pop(), i = n % w, j = (n - i) / w, base = out[n]
+      const n = heap.pop(), base = out[n], way = doors[n]
       if (base > far) break
-      for (const [di, dj, d] of NEAR) {
-        const x = i + di, y = j + dj
-        if (x < 0 || y < 0 || x >= w || y >= h) continue
-        const m = y * w + x, t = this.toll(m, mode)
-        if (!t || (di && dj && (!this.kind[j * w + x] || !this.kind[y * w + i])) || (this.y && Math.abs(this.y[m] - this.y[n]) > 0.75 * this.cell * d)) continue
-        const c = base + (mode === 'car' ? Math.min(t, 2) : 1) * d * this.cell
+      for (let k = 0; k < 8; k++) {
+        if (!(way >> k & 1)) continue
+        const m = n + NEAR[k][0] + NEAR[k][1] * w, t = this.toll(m, mode)
+        if (!t) continue
+        const c = base + (mode === 'car' ? Math.min(t, 2) : 1) * NEAR[k][2] * this.cell
         if (c < out[m] - 1e-4) { out[m] = c; heap.push(c, m) }
       }
     }

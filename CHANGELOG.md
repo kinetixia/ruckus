@@ -1,5 +1,14 @@
 # Changes
 
+## 0.2.0
+
+- `addRuckus` puts the whole town into a three.js game that already runs, with prompts, the police slip and a small map. It takes a cobblecat map and kimpact physics, and works without them.
+- Without a map file the streets, heights and places are read from the three.js scene.
+- Cars of the game can be made known to the town. Without physics, cars of the town can be driven with a simple one.
+- People and cars in the distance are drawn all at once: the town needs about fifteen draw calls however many are out.
+- No more stutter when the police set off or start to search. The longest step fell from 59 to 6 ms on a map of 340 by 340 m.
+- Works with `WebGPURenderer`.
+
 ## 0.1.0
 
 - Finds out what fits where on a map: 19 mechanics, 41 kinds of places, alleys and yards from the shape of the walls.

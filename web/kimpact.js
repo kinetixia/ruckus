@@ -13,13 +13,13 @@ const poses = {
 }
 const TOP = '#010203', LOW = '#030201', SKIN = '#040102', slerp = (a, b, t) => { const s = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0 ? -1 : 1, q = { x: a.x + (b.x * s - a.x) * t, y: a.y + (b.y * s - a.y) * t, z: a.z + (b.z * s - a.z) * t, w: a.w + (b.w * s - a.w) * t }, l = Math.hypot(q.x, q.y, q.z, q.w); return { x: q.x / l, y: q.y / l, z: q.z / l, w: q.w / l } }
 
-export function kimpactModels(THREE, { look, PersonView, stride, place, cars, deriveSpec, newCar, detail = 0.5 }) {
+export function kimpactModels(THREE, { look, PersonView, stride, place, cars, deriveSpec, newCar, detail = 0.5, where = p => ({ position: p.body.translation(), rotation: p.body.rotation() }) }) {
   const T = THREE, hats = new Map(), bodies = [{ long: false, seed: 1, build: 1 }, { long: true, seed: 2, build: 0.93 }, { long: false, seed: 5, build: 1.12 }, { long: true, seed: 9, build: 1 }], hair = ['#2b1d14', '#5b3b22', '#77716a', '#15110f']
   const cap = color => { if (!hats.has(color)) hats.set(color, new T.MeshStandardMaterial({ color, roughness: 0.85 })); return hats.get(color) }, dome = new T.SphereGeometry(0.108, 20, 10, 0, 6.3, 0, 1.5), peak = new T.CylinderGeometry(0.1, 0.1, 0.012, 20, 1, false, Math.PI / 2, Math.PI).translate(0, 0, 0)
   const black = new T.MeshStandardMaterial({ color: '#101114', roughness: 0.4 }), handy = new T.BoxGeometry(0.035, 0.13, 0.075)
   /** A person who wears the colours the town knows about. `pose` and `wear` can be changed at any time. */
   function person(q) {
-    const n = [...q.id].reduce((s, c) => (s * 31 + c.charCodeAt(0)) >>> 0, 7), shape = q.role === 'officer' ? 0 : (q.long ? 1 : 0) + (n % 2 ? 2 : 0), view = new PersonView(look, { ...bodies[shape], hair: hair[(n >> 2) % 4 === 3 ? 3 : shape], skin: SKIN, top: TOP, bottom: LOW, detail }), k = (q.tall ?? 1.75) / 1.76, own = { [TOP]: null, [LOW]: null, [SKIN]: null }
+    const n = [...q.id].reduce((s, c) => (s * 31 + c.charCodeAt(0)) >>> 0, 7), shape = q.shape ?? (q.role === 'officer' ? 0 : (q.long ? 1 : 0) + (n % 2 ? 2 : 0)), view = new PersonView(look, { ...bodies[shape], hair: hair[(n >> 2) % 4 === 3 ? 3 : shape], skin: SKIN, top: TOP, bottom: LOW, detail }), k = (q.tall ?? 1.75) / 1.76, own = { [TOP]: null, [LOW]: null, [SKIN]: null }
     const sentinel = new Map([TOP, LOW, SKIN].map(c => [new T.Color(c).getHexString(), c]))
     for (const l of view.sets) for (const m of l) { const s = sentinel.get(m.material.color.getHexString()); if (s) m.material = own[s] ??= m.material.clone(); else if (![...sentinel.keys()].includes(m.material.color.getHexString()) && m.material.name === '') m.material = m.material }
     const head = view.bones[2], hat = new T.Group(), crown = new T.Mesh(dome, black), brim = new T.Mesh(peak, black); brim.position.set(0, 0.012, -0.085); crown.castShadow = true; hat.add(crown, brim); hat.position.set(0, 0.195, 0.004); hat.visible = false; head.add(hat)
@@ -49,11 +49,13 @@ export function kimpactModels(THREE, { look, PersonView, stride, place, cars, de
       if (shade.color !== c.color && !c.wreck) { shade.color = c.color; const p = look.paint(c.color); for (const b of view.body) if (b.material === 'paint') b.mesh.material = p }
       if (c.wreck && !shade.burnt) { shade.burnt = true; for (const b of view.body) if (['paint', 'chrome', 'plate', 'eu', 'light', 'beam', 'red', 'glow', 'cloth', 'glass', 'cover'].includes(b.material)) { b.mesh.material = burnt; if (['glass', 'cover'].includes(b.material)) b.mesh.visible = false } }
       const p = physical?.(c)
-      if (p) view.update(p.state, p.body.translation(), p.body.rotation(), { ...p.input, lights: c.driver })
+      if (p) { const at = where(p); view.update(p.state, at.position, at.rotation, { ...p.input, lights: c.driver }) }
       else { roll += (c.v * dt) / spec.tire.radius; for (const w of state.wheels) { w.turn = roll; w.reach = w.mount.y + spec.comHeight - spec.tire.radius } view.update(state, { x: s.x, y: s.y + spec.comHeight, z: s.z }, { x: 0, y: Math.sin(s.a / 2), z: 0, w: Math.cos(s.a / 2) }, { brake: blue && c.v < 0.5 ? 1 : 0, lights: blue }) }
       if (c.siren > 0) view.lamps.front && (view.lamps.front.emissiveIntensity = c.siren > c.now && time * 2 % 1 < 0.5 ? 5 : 0.4)
       lights.forEach((l, i) => { l.material = (time * 2.2 + i * 0.5) % 1 < 0.5 ? lamp.on : lamp.off })
     } }
   }
-  return { person, car }
+  // The first body of each build and the first car of each model take long to make. Do these one by one while the game loads.
+  const prepare = [...bodies.map((_, shape) => () => { const v = person({ id: 'x', shape, top: '#000000', bottom: '#000000' }); v.dispose() }), ...['Hatchback', 'Sedan', 'Van'].filter(m => cars[m]).map(m => () => look.model?.(deriveSpec(cars[m]), detail))]
+  return { person, car, prepare }
 }

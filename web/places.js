@@ -84,7 +84,7 @@ export function readPlaces(input, rules = {}) {
     if (used.has(id)) { say('twice'); continue }
     used.add(id)
     const f = door?.facing ?? p.facing, dir = Array.isArray(f) ? (f.length > 2 ? [f[0], f[2]] : f) : Number.isFinite(f) ? [-Math.sin(f), -Math.cos(f)] : null, l = dir ? Math.hypot(...dir) : 0, back = p.entrances?.find(e => e.kind === 'back')
-    places.push({ id, kind, x: here.x, y: here.y, z: here.z, face: l ? [dir[0] / l, dir[1] / l] : null, back: back ? spot(back.at) : null, building: p.building ?? null, area: num(p.area) || null, hours: readHours(p.hours), known: !!p.hours, source: p.source ?? 'given', ring: p.ring ?? null, acts: p.acts ?? null, money: Number.isFinite(p.money) ? p.money : 1, head: num(p.head) })
+    places.push({ id, kind, x: here.x, y: here.y, z: here.z, face: l ? [dir[0] / l, dir[1] / l] : null, back: back ? spot(back.at) : null, building: p.building ?? null, area: num(p.area) || null, hours: readHours(p.hours), known: !!p.hours, times: p.hours ?? null, source: p.source ?? 'given', ring: p.ring ?? null, acts: p.acts ?? null, money: Number.isFinite(p.money) ? p.money : 1, head: num(p.head) })
   }
   return { places, skipped }
 }

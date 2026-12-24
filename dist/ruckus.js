@@ -49,17 +49,27 @@ var Ruckus = (() => {
   var FOOT = 1;
   var ROAD = 2;
   var NEAR = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]];
+  var EAGER = 1.25;
   var Heap = class {
-    constructor() {
-      this.k = [];
-      this.v = [];
+    constructor(n = 1024) {
+      this.k = new Float64Array(n);
+      this.v = new Int32Array(n);
+      this.size = 0;
     }
-    get size() {
-      return this.k.length;
+    clear() {
+      this.size = 0;
+      return this;
     }
     push(key, value) {
+      if (this.size === this.k.length) {
+        const k2 = new Float64Array(this.size * 2), v2 = new Int32Array(this.size * 2);
+        k2.set(this.k);
+        v2.set(this.v);
+        this.k = k2;
+        this.v = v2;
+      }
       const { k, v } = this;
-      let i = k.length;
+      let i = this.size++;
       while (i > 0) {
         const up = i - 1 >> 1;
         if (k[up] <= key) break;
@@ -71,7 +81,7 @@ var Ruckus = (() => {
       v[i] = value;
     }
     pop() {
-      const { k, v } = this, top = v[0], key = k.pop(), value = v.pop(), n = k.length;
+      const { k, v } = this, top = v[0], n = --this.size, key = k[n], value = v[n];
       if (n) {
         let i = 0;
         for (; ; ) {
@@ -89,6 +99,24 @@ var Ruckus = (() => {
       return top;
     }
   };
+  function fillInside(kind, w, h) {
+    const seen = new Uint8Array(w * h);
+    for (let n = 0; n < kind.length; n++) {
+      if (seen[n] || kind[n] === WALL) continue;
+      const part = [n];
+      let open = false;
+      seen[n] = 1;
+      for (let k = 0; k < part.length; k++) {
+        const m = part[k], i = m % w;
+        if (kind[m] === ROAD || i === 0 || i === w - 1 || m < w || m >= w * (h - 1)) open = true;
+        for (const o of [i && m - 1, i < w - 1 && m + 1, m - w, m + w]) if (o > 0 && o < kind.length && !seen[o] && kind[o] !== WALL) {
+          seen[o] = 1;
+          part.push(o);
+        }
+      }
+      if (!open) for (const m of part) kind[m] = WALL;
+    }
+  }
   var Grid = class _Grid {
     constructor({ x0, z0, cell, w, h, kind, y = null }) {
       Object.assign(this, { x0, z0, cell, w, h, kind, y });
@@ -98,6 +126,8 @@ var Ruckus = (() => {
       this.from = new Int32Array(w * h);
       this.mark = new Int32Array(w * h);
       this.round = 0;
+      this.heap = new Heap();
+      this.tolls = {};
     }
     /** `at(x, z)` answers what is there: 'wall', 'foot', 'road', or { kind, y } with the height. */
     static from({ bounds: [x0, z0, x1, z1], cell = 1, at }) {
@@ -146,22 +176,7 @@ var Ruckus = (() => {
         kind[i] = WALL;
       }, 0.15);
       for (let i = 0; i < y.length; i++) if (y[i] === -Infinity) y[i] = 0;
-      const seen = new Uint8Array(w * h);
-      for (let n = 0; n < kind.length; n++) {
-        if (seen[n] || kind[n] === WALL) continue;
-        const part = [n];
-        let open = false;
-        seen[n] = 1;
-        for (let k = 0; k < part.length; k++) {
-          const m = part[k], i = m % w;
-          if (kind[m] === ROAD || i === 0 || i === w - 1 || m < w || m >= w * (h - 1)) open = true;
-          for (const o of [i && m - 1, i < w - 1 && m + 1, m - w, m + w]) if (o > 0 && o < kind.length && !seen[o] && kind[o] !== WALL) {
-            seen[o] = 1;
-            part.push(o);
-          }
-        }
-        if (!open) for (const m of part) kind[m] = WALL;
-      }
+      fillInside(kind, w, h);
       return new _Grid({ x0, z0, cell, w, h, kind, y });
     }
     // Squares to the nearest wall, up to 6.
@@ -198,27 +213,52 @@ var Ruckus = (() => {
     }
     // How hard a square is to cross. Drivers stay off the pavement unless they must, walkers prefer it.
     toll(n, mode) {
-      const k = this.kind[n];
-      if (k === WALL) return 0;
-      if (mode === "car") return this.room[n] * this.cell < 1.5 ? 0 : (k === ROAD ? this.room[n] * this.cell < 2.5 ? 1.6 : 1 : 5) + (this.busy[n] ? 8 : 0);
-      if (mode === "run") return this.room[n] < 2 ? 1.3 : 1;
-      return (k === ROAD ? 3 : 1) * (this.room[n] < 2 ? 1.5 : 1);
+      const t = (this.tolls[mode] ?? this.measureTolls(mode))[n];
+      return t && mode === "car" && this.busy[n] ? t + 8 : t;
+    }
+    measureTolls(mode) {
+      const { kind, room, cell } = this, out2 = new Float32Array(kind.length);
+      for (let n = 0; n < out2.length; n++) {
+        const k = kind[n];
+        if (k === WALL) continue;
+        if (mode === "car") out2[n] = room[n] * cell < 1.5 ? 0 : k === ROAD ? room[n] * cell < 2.5 ? 1.6 : 1 : 5;
+        else if (mode === "run") out2[n] = room[n] < 2 ? 1.3 : 1;
+        else out2[n] = (k === ROAD ? 3 : 1) * (room[n] < 2 ? 1.5 : 1);
+      }
+      return this.tolls[mode] = out2;
+    }
+    /** One bit for each of the eight neighbours that can be stepped to: no wall, no cut corner, no ledge. */
+    get doors() {
+      if (this.open) return this.open;
+      const { w, h, kind, y, cell } = this, out2 = new Uint8Array(w * h);
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        const n = j * w + i;
+        let bits = 0;
+        if (kind[n]) for (let k = 0; k < 8; k++) {
+          const [di, dj, d] = NEAR[k], x = i + di, z = j + dj, m = z * w + x;
+          if (x < 0 || z < 0 || x >= w || z >= h || !kind[m] || di && dj && (!kind[j * w + x] || !kind[z * w + i]) || y && Math.abs(y[m] - y[n]) > 0.75 * cell * d) continue;
+          bits |= 1 << k;
+        }
+        out2[n] = bits;
+      }
+      return this.open = out2;
     }
     /** Squares joined by a way carry the same number. */
     zones(mode) {
       const key = mode === "car" ? "car" : "foot";
       if (this.zoned?.[key]) return this.zoned[key];
-      const { w, h } = this, out2 = new Int32Array(w * h), line = new Int32Array(w * h);
+      const { w, h, doors } = this, out2 = new Int32Array(w * h), line = new Int32Array(w * h);
       let id = 0;
       for (let s = 0; s < out2.length; s++) {
         if (out2[s] || !this.pass(s, key)) continue;
         out2[s] = ++id;
         line[0] = s;
         for (let a = 0, b = 1; a < b; a++) {
-          const n = line[a], i = n % w, j = (n - i) / w;
-          for (const [di, dj] of NEAR) {
-            const x = i + di, y = j + dj, m = y * w + x;
-            if (x < 0 || y < 0 || x >= w || y >= h || out2[m] || !this.pass(m, key) || di && dj && (!this.kind[j * w + x] || !this.kind[y * w + i]) || this.y && Math.abs(this.y[m] - this.y[n]) > 0.75 * this.cell * (di && dj ? Math.SQRT2 : 1)) continue;
+          const n = line[a];
+          for (let k = 0; k < 8; k++) {
+            if (!(doors[n] >> k & 1)) continue;
+            const m = n + NEAR[k][0] + NEAR[k][1] * w;
+            if (out2[m] || !this.pass(m, key)) continue;
             out2[m] = id;
             line[b++] = m;
           }
@@ -254,14 +294,15 @@ var Ruckus = (() => {
     path(a, b, mode = "walk", most = 9e4) {
       const s = this.nearest(a.x, a.z, mode), e = s < 0 ? -1 : this.nearest(b.x, b.z, mode, mode === "car" ? 40 : 14, s);
       if (s < 0 || e < 0) return null;
-      const { w, h, cost, from, mark } = this, round = ++this.round, heap = new Heap(), ex = e % w, ey = Math.floor(e / w), rest = (n) => {
-        const dx = Math.abs(n % w - ex), dy = Math.abs(Math.floor(n / w) - ey);
-        return Math.max(dx, dy) + 0.4142 * Math.min(dx, dy);
+      const { w, cost, from, mark, doors, busy: busy2 } = this, tolls = this.tolls[mode] ?? this.measureTolls(mode), car = mode === "car", round = ++this.round, heap = this.heap.clear(), ex = e % w, ey = Math.floor(e / w), rest = (n) => {
+        const x = n % w, dx = Math.abs(x - ex), dy = Math.abs((n - x) / w - ey);
+        return dx > dy ? dx + 0.4142 * dy : dy + 0.4142 * dx;
       };
+      const hop = NEAR.map(([i, j]) => i + j * w);
       cost[s] = 0;
       from[s] = -1;
       mark[s] = round;
-      heap.push(rest(s), s);
+      heap.push(rest(s) * EAGER, s);
       let near = s, least = rest(s), steps = 0;
       while (heap.size && steps++ < most) {
         const n = heap.pop();
@@ -269,22 +310,24 @@ var Ruckus = (() => {
           near = e;
           break;
         }
-        const r = rest(n), i = n % w, j = (n - i) / w;
-        if (r < least) {
-          least = r;
-          near = n;
-        }
-        for (const [di, dj, d] of NEAR) {
-          const x = i + di, y = j + dj;
-          if (x < 0 || y < 0 || x >= w || y >= h) continue;
-          const m = y * w + x, t = this.toll(m, mode);
-          if (!t || di && dj && (!this.kind[j * w + x] || !this.kind[y * w + i]) || this.y && Math.abs(this.y[m] - this.y[n]) > 0.75 * this.cell * d) continue;
-          const c = cost[n] + t * d;
+        const base = cost[n], way = doors[n];
+        for (let k = 0; k < 8; k++) {
+          if (!(way >> k & 1)) continue;
+          const m = n + hop[k];
+          let t = tolls[m];
+          if (!t) continue;
+          if (car && busy2[m]) t += 8;
+          const c = base + (k < 4 ? t : t * Math.SQRT2);
           if (mark[m] === round && cost[m] <= c + 1e-9) continue;
+          const r = rest(m);
+          if (r < least) {
+            least = r;
+            near = m;
+          }
           mark[m] = round;
           cost[m] = c;
           from[m] = n;
-          heap.push(c + rest(m), m);
+          heap.push(c + r * EAGER, m);
         }
       }
       if (near !== e && least * this.cell > 12) return null;
@@ -314,20 +357,19 @@ var Ruckus = (() => {
     }
     /** Metres of way from the nearest of `starts` (squares) to every square, up to `far`. Infinity where nobody gets. */
     spread(starts, mode = "run", far = Infinity) {
-      const { w, h } = this, out2 = new Float32Array(w * h).fill(Infinity), heap = new Heap();
+      const { w, h, doors } = this, out2 = new Float32Array(w * h).fill(Infinity), heap = this.heap.clear();
       for (const s of starts) if (s >= 0) {
         out2[s] = 0;
         heap.push(0, s);
       }
       while (heap.size) {
-        const n = heap.pop(), i = n % w, j = (n - i) / w, base = out2[n];
+        const n = heap.pop(), base = out2[n], way = doors[n];
         if (base > far) break;
-        for (const [di, dj, d] of NEAR) {
-          const x = i + di, y = j + dj;
-          if (x < 0 || y < 0 || x >= w || y >= h) continue;
-          const m = y * w + x, t = this.toll(m, mode);
-          if (!t || di && dj && (!this.kind[j * w + x] || !this.kind[y * w + i]) || this.y && Math.abs(this.y[m] - this.y[n]) > 0.75 * this.cell * d) continue;
-          const c = base + (mode === "car" ? Math.min(t, 2) : 1) * d * this.cell;
+        for (let k = 0; k < 8; k++) {
+          if (!(way >> k & 1)) continue;
+          const m = n + NEAR[k][0] + NEAR[k][1] * w, t = this.toll(m, mode);
+          if (!t) continue;
+          const c = base + (mode === "car" ? Math.min(t, 2) : 1) * NEAR[k][2] * this.cell;
           if (c < out2[m] - 1e-4) {
             out2[m] = c;
             heap.push(c, m);
@@ -680,7 +722,7 @@ var Ruckus = (() => {
       }
       used.add(id);
       const f = door?.facing ?? p.facing, dir = Array.isArray(f) ? f.length > 2 ? [f[0], f[2]] : f : Number.isFinite(f) ? [-Math.sin(f), -Math.cos(f)] : null, l = dir ? Math.hypot(...dir) : 0, back = p.entrances?.find((e) => e.kind === "back");
-      places.push({ id, kind, x: here.x, y: here.y, z: here.z, face: l ? [dir[0] / l, dir[1] / l] : null, back: back ? spot(back.at) : null, building: p.building ?? null, area: num(p.area) || null, hours: readHours(p.hours), known: !!p.hours, source: p.source ?? "given", ring: p.ring ?? null, acts: p.acts ?? null, money: Number.isFinite(p.money) ? p.money : 1, head: num(p.head) });
+      places.push({ id, kind, x: here.x, y: here.y, z: here.z, face: l ? [dir[0] / l, dir[1] / l] : null, back: back ? spot(back.at) : null, building: p.building ?? null, area: num(p.area) || null, hours: readHours(p.hours), known: !!p.hours, times: p.hours ?? null, source: p.source ?? "given", ring: p.ring ?? null, acts: p.acts ?? null, money: Number.isFinite(p.money) ? p.money : 1, head: num(p.head) });
     }
     return { places, skipped };
   }
@@ -1141,6 +1183,10 @@ var Ruckus = (() => {
         if (b === s - 1 && y + 1 < g.h && g.kind[n + g.w]) down[j * w + i] = 1;
       }
     }
+    for (let n = 0; n < open.length; n++) {
+      if (right[n] && (n % w === w - 1 || open[n + 1] < 0)) right[n] = 0;
+      if (down[n] && (n + w >= open.length || open[n + w] < 0)) down[n] = 0;
+    }
     return t.wide = { s, w, h, open, right, down, quiet };
   }
   var cellOf = (t, k, x, z) => {
@@ -1151,28 +1197,43 @@ var Ruckus = (() => {
     const k = ground(t), p = new Array(k.w * k.h).fill(0), n = cellOf(t, k, c.last.x, c.last.z);
     if (n >= 0) p[n] = 1;
     c.hunt = p;
-    const late = Math.min(40, Math.floor((t.time - c.last.at) / 0.5));
-    for (let i = 0; i < late; i++) spreadHunt(t, c);
+    spreadHunt(t, c, Math.min(40, Math.floor((t.time - c.last.at) / 0.5)));
   }
-  function spreadHunt(t, c) {
-    const k = ground(t);
-    for (let turn = c.last.car ? 3 : 1; turn > 0; turn--) {
-      const p = c.hunt, q = p.slice(), r = 0.2;
-      for (let n = 0; n < p.length; n++) {
-        if (p[n] < 1e-7 && (n + 1 >= p.length || p[n + 1] < 1e-7) && (n + k.w >= p.length || p[n + k.w] < 1e-7)) continue;
-        if (k.right[n] && k.open[n + 1] >= 0) {
-          const f = (p[n] - p[n + 1]) * r;
-          q[n] -= f;
-          q[n + 1] += f;
+  function spreadHunt(t, c, times = 1) {
+    const k = ground(t), { w } = k, size = c.hunt.length, r = 0.2;
+    if (k.a?.length !== size) {
+      k.a = new Float64Array(size);
+      k.b = new Float64Array(size);
+    }
+    let p = k.a, q = k.b;
+    p.set(c.hunt);
+    let from = 0, to = size - 1;
+    while (from < size && p[from] < 1e-7) from++;
+    while (to > from && p[to] < 1e-7) to--;
+    for (let turn = times * (c.last.car ? 3 : 1); turn > 0; turn--) {
+      from = Math.max(0, from - w);
+      to = Math.min(size - 1, to + w);
+      q.set(p);
+      for (let n = from; n <= to; n++) {
+        const v = p[n];
+        if (k.right[n]) {
+          const f = (v - p[n + 1]) * r;
+          if (f) {
+            q[n] -= f;
+            q[n + 1] += f;
+          }
         }
-        if (k.down[n] && k.open[n + k.w] >= 0) {
-          const f = (p[n] - p[n + k.w]) * r;
-          q[n] -= f;
-          q[n + k.w] += f;
+        if (k.down[n]) {
+          const f = (v - p[n + w]) * r;
+          if (f) {
+            q[n] -= f;
+            q[n + w] += f;
+          }
         }
       }
-      c.hunt = q;
+      [p, q] = [q, p];
     }
+    for (let n = 0; n < size; n++) c.hunt[n] = p[n] < 1e-7 ? 0 : p[n];
   }
   function lookAround(t, c, eye, far) {
     const k = ground(t), m = cellOf(t, k, eye.x, eye.z), r = Math.ceil(far / STEP);
@@ -1576,7 +1637,7 @@ var Ruckus = (() => {
     return !q.way.length;
   }
   function stepPeople(t, dt) {
-    let ways = 3;
+    let ways = t.time < 1 ? 3 : 1;
     for (const q of [...t.people]) {
       if (q.role !== "civil") continue;
       const eye = q.eye ? t.who(q.eye) : null;
@@ -1870,6 +1931,7 @@ var Ruckus = (() => {
       if (like) for (const k of ["places", "skipped", "plan", "byId", "fits", "quiet", "gates", "stations", "wide"]) this[k] = like[k];
       else if (study) this.known(study);
       else this.study(places);
+      if (!this.grid.ready) this.warm();
       this.grid.busy.fill(0);
       this.off = new Set(rules.off ?? []);
       this.ears = /* @__PURE__ */ new Map();
@@ -1904,11 +1966,27 @@ var Ruckus = (() => {
       this.gates = this.grid.gates();
       this.index();
     }
+    /** Works out while the game loads what would otherwise make the first chase stutter. */
+    warm() {
+      const g = this.grid;
+      g.zones("foot");
+      g.zones("car");
+      ground(this);
+      g.ready = true;
+      const far = this.places.filter((p) => !p.squares), a = this.gates.map((n) => ({ x: g.x(n), z: g.z(n) }));
+      for (let i = 0; i < 12 && far.length > 1; i++) g.path(far[i * 7 % far.length], far[(i * 13 + 1) % far.length], i % 2 ? "run" : "walk");
+      for (let i = 0; i < 6 && a.length > 1; i++) g.path(a[i % a.length], a[(i + 1 + (i >> 1)) % a.length], "car");
+    }
     index() {
       this.byId = new Map(this.places.map((p) => [p.id, p]));
       this.fits = new Map(this.plan.list.map((f) => [f.place + "/" + f.act, f]));
       this.quiet = new Set(this.places.flatMap((p) => p.squares ?? []));
       this.stations = this.places.filter((p) => p.kind === "police");
+    }
+    /** The whole town as plain data for a file. `new Town(file)` and all commands read it. */
+    file(name = "Town") {
+      const places = this.places.filter((p) => !p.squares).map((p) => ({ id: p.id, kind: p.kind, at: [p.x, p.y, p.z].map((v) => +v.toFixed(2)), ...p.face && { facing: p.face.map((v) => +v.toFixed(3)) }, ...p.times && { hours: p.times }, source: p.source, ...p.ring && { ring: p.ring }, ...p.head && { head: p.head } }));
+      return { format: "ruckus-town", version: 1, name, grid: this.grid.save(), places, rules: this.rules, study: this.notes() };
     }
     /** What `study` found out, for a file, so that a game does not work it out again at every start. */
     notes() {
@@ -2424,12 +2502,16 @@ var Ruckus = (() => {
     en: {
       acts: { robbery: "Rob the place", vault: "Break the safe", burglary: "Break in", cartheft: "Steal this car", getin: "Get in", getout: "Get out", pickpocket: "Pick a pocket", hush: "Stop the call", turncoat: "Turn your jacket inside out", newclothes: "Buy other clothes", respray: "New paint and plates", sell: "Sell stolen goods", stash: "Hide the loot", unstash: "Take the loot back", refuel: "Fill up", pay: "Pay for the fuel", courier: "Take a parcel", handover: "Hand over the parcel", heal: "Get patched up" },
       kinds: { shop: "shop", supermarket: "supermarket", convenience: "corner shop", clothes: "clothes shop", electronics: "electronics shop", jeweller: "jeweller", pharmacy: "pharmacy", bakery: "bakery", hardware: "hardware shop", hairdresser: "hairdresser", laundry: "laundry", pawn: "second-hand shop", bank: "bank", exchange: "currency exchange", atm: "cash machine", fuel: "petrol station", garage: "car workshop", bar: "bar", club: "club", restaurant: "restaurant", cafe: "caf\xE9", hotel: "hotel", office: "office", warehouse: "warehouse", home: "flats", police: "police station", fire_station: "fire station", hospital: "hospital", clinic: "clinic", school: "school", church: "church", culture: "culture and sport", townhall: "town hall", parking: "car park", station: "station", bus_stop: "bus stop", square: "square", market: "market", park: "park", alley: "alley", yard: "courtyard" },
-      why: { closed: "closed now", open: "still open", broke: "not enough money", nothing: "nothing to sell", watched: "police are watching", scared: "closed after a robbery", emptied: "already emptied", full: "the tank is full", busy: "your hands are full", nocar: "needs a car", oncar: "not from a car" }
+      why: { closed: "closed now", open: "still open", broke: "not enough money", nothing: "nothing to sell", watched: "police are watching", scared: "closed after a robbery", emptied: "already emptied", full: "the tank is full", busy: "your hands are full", nocar: "needs a car", oncar: "not from a car" },
+      news: { alarm: "The alarm is ringing", button: "The clerk pressed the silent alarm", noticed: "Somebody saw that", call: "A witness is calling the police", hushed: "The witness hung up", dispatch: "A patrol is on its way", fire: "The fire brigade is on its way", spotted: "The police can see you", lost: "They lost you and start searching", gone: "They stopped searching but keep your description", cold: "The case has gone cold", arrested: "Arrested. Fine {sum}", patched: "Hospital. Bill {sum}", resprayed: "New paint, new plates", bill: "To pay: {sum}. Or drive off", leak: "Fuel is leaking from the pump", burning: "Something is on fire", fireout: "The fire is out", missed: "Somebody misses their wallet", stashed: "Loot hidden", struck: "Somebody was run over", parcel: "Take the parcel here: {place}. Pay {sum}", dressed: "You look different now", watched: "They saw you change", owner: "The owner reported the car stolen", camera: "A camera has the number plate", staff: "The clerk described you" },
+      slip: { clean: "The police know nothing", sent: "A patrol is coming", chase: "They see you", search: "They search for you", wanted: "They have your description", same: "You look the same", alike: "A little alike", other: "You look different", carknown: "They know this car", carnew: "They do not know this car", nolook: "No description", left: "{s} s left", hide: "Get out of their sight", away: "Walk away calmly", noplate: "no plate", loot: "loot worth {sum}", stop: "Stop" }
     },
     pl: {
       acts: { robbery: "Napadnij", vault: "Rozbij sejf", burglary: "W\u0142am si\u0119", cartheft: "Ukradnij auto", getin: "Wsi\u0105d\u017A", getout: "Wysi\u0105d\u017A", pickpocket: "Wyci\u0105gnij portfel", hush: "Przerwij telefon", turncoat: "Wywr\xF3\u0107 kurtk\u0119 na lew\u0105 stron\u0119", newclothes: "Kup inne ubranie", respray: "Nowy lakier i tablice", sell: "Sprzedaj \u0142up", stash: "Schowaj \u0142up", unstash: "Zabierz \u0142up", refuel: "Zatankuj", pay: "Zap\u0142a\u0107 za paliwo", courier: "We\u017A paczk\u0119", handover: "Oddaj paczk\u0119", heal: "Opatrz rany" },
       kinds: { shop: "sklep", supermarket: "supermarket", convenience: "sklep osiedlowy", clothes: "sklep z ubraniami", electronics: "elektronika", jeweller: "jubiler", pharmacy: "apteka", bakery: "piekarnia", hardware: "sklep budowlany", hairdresser: "fryzjer", laundry: "pralnia", pawn: "komis", bank: "bank", exchange: "kantor", atm: "bankomat", fuel: "stacja paliw", garage: "warsztat", bar: "bar", club: "klub", restaurant: "restauracja", cafe: "kawiarnia", hotel: "hotel", office: "biuro", warehouse: "magazyn", home: "mieszkania", police: "komisariat", fire_station: "stra\u017C po\u017Carna", hospital: "szpital", clinic: "przychodnia", school: "szko\u0142a", church: "ko\u015Bci\xF3\u0142", culture: "kultura i sport", townhall: "urz\u0105d", parking: "parking", station: "dworzec", bus_stop: "przystanek", square: "plac", market: "targ", park: "park", alley: "uliczka", yard: "podw\xF3rko" },
-      why: { closed: "teraz zamkni\u0119te", open: "jeszcze otwarte", broke: "za ma\u0142o pieni\u0119dzy", nothing: "nie ma czego sprzeda\u0107", watched: "patrzy policja", scared: "zamkni\u0119te po napadzie", emptied: "ju\u017C opr\xF3\u017Cnione", full: "bak jest pe\u0142ny", busy: "masz zaj\u0119te r\u0119ce", nocar: "potrzebne auto", oncar: "nie z auta" }
+      why: { closed: "teraz zamkni\u0119te", open: "jeszcze otwarte", broke: "za ma\u0142o pieni\u0119dzy", nothing: "nie ma czego sprzeda\u0107", watched: "patrzy policja", scared: "zamkni\u0119te po napadzie", emptied: "ju\u017C opr\xF3\u017Cnione", full: "bak jest pe\u0142ny", busy: "masz zaj\u0119te r\u0119ce", nocar: "potrzebne auto", oncar: "nie z auta" },
+      news: { alarm: "Wyje alarm", button: "Sprzedawca wcisn\u0105\u0142 cichy alarm", noticed: "Kto\u015B to widzia\u0142", call: "\u015Awiadek dzwoni na policj\u0119", hushed: "\u015Awiadek od\u0142o\u017Cy\u0142 telefon", dispatch: "Wyjecha\u0142 patrol", fire: "Jedzie stra\u017C po\u017Carna", spotted: "Policja ci\u0119 widzi", lost: "Zgubili ci\u0119. Teraz szukaj\u0105", gone: "Przestali szuka\u0107, ale rysopis zosta\u0142", cold: "Sprawa ucich\u0142a", arrested: "Zatrzymanie. Grzywna {sum}", patched: "Szpital. Rachunek {sum}", resprayed: "Nowy lakier, nowe tablice", bill: "Do zap\u0142aty {sum}. Albo gaz do dechy", leak: "Z dystrybutora leje si\u0119 paliwo", burning: "Pali si\u0119", fireout: "Stra\u017Cacy ugasili ogie\u0144", missed: "Kto\u015B zauwa\u017Cy\u0142 brak portfela", stashed: "\u0141up schowany", struck: "Potr\u0105cony cz\u0142owiek le\u017Cy na ulicy", parcel: "Zanie\u015B paczk\u0119: {place}. Zap\u0142ata {sum}", dressed: "Wygl\u0105dasz inaczej", watched: "Widzieli, jak si\u0119 przebierasz", owner: "W\u0142a\u015Bciciel zg\u0142osi\u0142 kradzie\u017C auta", camera: "Kamera zapisa\u0142a tablice", staff: "Sprzedawca poda\u0142 tw\xF3j rysopis" },
+      slip: { clean: "Policja nic nie wie", sent: "Patrol jedzie", chase: "Widz\u0105 ci\u0119", search: "Szukaj\u0105 ci\u0119", wanted: "Maj\u0105 rysopis", same: "Wygl\u0105dasz tak samo", alike: "Troch\u0119 podobnie", other: "Wygl\u0105dasz inaczej", carknown: "Znaj\u0105 to auto", carnew: "Nie znaj\u0105 tego auta", nolook: "Bez rysopisu", left: "Jeszcze {s} s", hide: "Zniknij im z oczu", away: "Odejd\u017A spokojnie", noplate: "bez tablic", loot: "\u0142up za {sum}", stop: "Przerwij" }
     }
   };
   var say = (lang, group, key) => words2[lang]?.[group]?.[key] ?? words2.en[group]?.[key] ?? key;

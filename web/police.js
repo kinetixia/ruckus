@@ -42,24 +42,34 @@ function spot(t, c, me) {
 }
 
 // Where the player may be: a cloud over 4 m squares that spreads through open ground and vanishes where officers look.
-function ground(t) {
+export function ground(t) {
   if (t.wide) return t.wide
   const g = t.grid, s = Math.max(1, Math.round(STEP / g.cell)), w = Math.ceil(g.w / s), h = Math.ceil(g.h / s), open = new Int32Array(w * h).fill(-1), right = new Uint8Array(w * h), down = new Uint8Array(w * h), quiet = new Uint8Array(w * h)
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
     let best = Infinity
     for (let b = 0; b < s; b++) for (let a = 0; a < s; a++) { const x = i * s + a, y = j * s + b, n = y * g.w + x; if (x >= g.w || y >= g.h || !g.kind[n]) continue; const d = Math.abs(a - s / 2) + Math.abs(b - s / 2); if (d < best) { best = d; open[j * w + i] = n } if (t.quiet.has(n)) quiet[j * w + i] = 1; if (a === s - 1 && x + 1 < g.w && g.kind[n + 1]) right[j * w + i] = 1; if (b === s - 1 && y + 1 < g.h && g.kind[n + g.w]) down[j * w + i] = 1 }
   }
+  for (let n = 0; n < open.length; n++) { if (right[n] && (n % w === w - 1 || open[n + 1] < 0)) right[n] = 0; if (down[n] && (n + w >= open.length || open[n + w] < 0)) down[n] = 0 }
   return (t.wide = { s, w, h, open, right, down, quiet })
 }
 const cellOf = (t, k, x, z) => { const g = t.grid, i = Math.floor((x - g.x0) / g.cell / k.s), j = Math.floor((z - g.z0) / g.cell / k.s); return i < 0 || j < 0 || i >= k.w || j >= k.h ? -1 : j * k.w + i }
-function beginHunt(t, c) { const k = ground(t), p = new Array(k.w * k.h).fill(0), n = cellOf(t, k, c.last.x, c.last.z); if (n >= 0) p[n] = 1; c.hunt = p; const late = Math.min(40, Math.floor((t.time - c.last.at) / 0.5)); for (let i = 0; i < late; i++) spreadHunt(t, c) }
-function spreadHunt(t, c) {
-  const k = ground(t)
-  for (let turn = c.last.car ? 3 : 1; turn > 0; turn--) {
-    const p = c.hunt, q = p.slice(), r = 0.2
-    for (let n = 0; n < p.length; n++) { if (p[n] < 1e-7 && (n + 1 >= p.length || p[n + 1] < 1e-7) && (n + k.w >= p.length || p[n + k.w] < 1e-7)) continue; if (k.right[n] && k.open[n + 1] >= 0) { const f = (p[n] - p[n + 1]) * r; q[n] -= f; q[n + 1] += f } if (k.down[n] && k.open[n + k.w] >= 0) { const f = (p[n] - p[n + k.w]) * r; q[n] -= f; q[n + k.w] += f } }
-    c.hunt = q
+function beginHunt(t, c) { const k = ground(t), p = new Array(k.w * k.h).fill(0), n = cellOf(t, k, c.last.x, c.last.z); if (n >= 0) p[n] = 1; c.hunt = p; spreadHunt(t, c, Math.min(40, Math.floor((t.time - c.last.at) / 0.5))) }
+function spreadHunt(t, c, times = 1) {
+  const k = ground(t), { w } = k, size = c.hunt.length, r = 0.2
+  if (k.a?.length !== size) { k.a = new Float64Array(size); k.b = new Float64Array(size) }
+  let p = k.a, q = k.b; p.set(c.hunt)
+  // Only the rows the cloud has reached need any work.
+  let from = 0, to = size - 1; while (from < size && p[from] < 1e-7) from++; while (to > from && p[to] < 1e-7) to--
+  for (let turn = times * (c.last.car ? 3 : 1); turn > 0; turn--) {
+    from = Math.max(0, from - w); to = Math.min(size - 1, to + w); q.set(p)
+    for (let n = from; n <= to; n++) {
+      const v = p[n]
+      if (k.right[n]) { const f = (v - p[n + 1]) * r; if (f) { q[n] -= f; q[n + 1] += f } }
+      if (k.down[n]) { const f = (v - p[n + w]) * r; if (f) { q[n] -= f; q[n + w] += f } }
+    }
+    [p, q] = [q, p]
   }
+  for (let n = 0; n < size; n++) c.hunt[n] = p[n] < 1e-7 ? 0 : p[n]
 }
 function lookAround(t, c, eye, far) {
   const k = ground(t), m = cellOf(t, k, eye.x, eye.z), r = Math.ceil(far / STEP); if (m < 0) return
