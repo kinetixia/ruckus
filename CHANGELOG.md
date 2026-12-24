@@ -1,5 +1,9 @@
 # Changes
 
+## 0.2.4
+
+- Tried with cobblecat 0.6 and its wet winter evening. A car that is taken from the map updates only itself there, not every lamp and tree.
+
 ## 0.2.3
 
 - `player` may be a person from kimpact's `play.person(...)`. ruckus hides them in cars, takes them along, puts them back on their feet and shares their health with the town.

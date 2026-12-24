@@ -26,9 +26,12 @@ export function adoptCars(city, town, { near = 26 } = {}) {
   }
   const drop = id => { const s = list.get(id), c = town.car(id); list.delete(id); if (!c) lost.add(id); else if (!touched(c, s.home)) town.removeCar(c) }
 
-  if (city.props.filter(add).length) city.sync()
+  // From 0.6 on a cobblecat map can update a single prop. Older ones place all of them again.
+  const sync = changed => { if (city.sync.length) for (const p of changed) city.sync(p); else if (changed.length) city.sync() }
+
+  sync(city.props.filter(add))
   const off = [
-    city.on?.('data', (sector, { props = [] } = {}) => { for (const p of props) if (add(p)) city.sync(p) }),
+    city.on?.('data', (sector, { props = [] } = {}) => { sync(props.filter(add)) }),
     city.on?.('gone', sector => { const key = String(sector?.key ?? sector?.id ?? sector); for (const [id, s] of [...list]) if (s.prop.id !== undefined && sectorOf(s.prop.id) === key) drop(id) })
   ]
   return {
@@ -41,7 +44,7 @@ export function adoptCars(city, town, { near = 26 } = {}) {
         if (!c) lost.add(id)
         if (still !== s.still) { show(s, still); changed.push(s.prop) }
       }
-      if (city.on) for (const p of changed) city.sync(p); else if (changed.length) city.sync()
+      sync(changed)
     },
     /** Cars of the map that are gone for good, for a saved game. */
     save: () => [...lost],
