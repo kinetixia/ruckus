@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Town, Grid, kindOf, readHours, isOpen, readPlaces, acts, words, gap } from '../web/index.js'
 import { grid, places, at, bounds } from './town.mjs'
+import { huntMap, ground } from '../web/police.js'
 
 const first = new Town({ grid, places })
 const make = (o = {}) => new Town({ like: first, seed: 5, set: { crowd: 0, ...o.set }, ...o, ...(o.set && { set: { crowd: 0, ...o.set } }) })
@@ -135,4 +136,10 @@ test('parked cars leave room to pass', () => {
 test('a round map still has roads that lead in', () => {
   const g = Grid.from({ bounds: [-60, -60, 60, 60], at: (x, z) => (Math.hypot(x, z) > 50 ? 'wall' : Math.abs(x) < 4 || Math.abs(z) < 4 ? 'road' : 'foot') }), gates = g.gates()
   assert.equal(gates.length, 4); for (const n of gates) assert.ok(Math.hypot(g.x(n), g.z(n)) > 40)
+})
+test('a town of two by two kilometres is no problem', () => {
+  const far = 1000, block = v => Math.abs(((v % 50) + 50) % 50 - 25) < 17, big = Grid.from({ bounds: [-far, -far, far, far], at: (x, z) => (block(x) && block(z) ? 'wall' : 'road') }), list = []
+  for (let i = -19; i < 19; i++) for (let j = -19; j < 19; j++) list.push({ id: `s${i}_${j}`, kind: 'shop', at: [i * 50 + 25, 0, j * 50 + 25], facing: [0, 1] })
+  const t = new Town({ grid: big, places: list, seed: 3 }), at = { x: 40, z: -70 }, near = t.places.filter(p => Math.abs(p.x - at.x) < 60 && Math.abs(p.z - at.z) < 60); assert.ok(near.length > 2); assert.deepEqual(t.around(at, 60), near)
+  assert.deepEqual(huntMap(t, { hunt: new Array(200000).fill(0) }), []); const k = ground(t), hunt = new Array(k.open.length).fill(0), n = k.open.findIndex(v => v >= 0); hunt[n] = 0.5; assert.equal(huntMap(t, { hunt })[0].p, 1)
 })

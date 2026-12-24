@@ -62,13 +62,13 @@ test('a town read from a scene can be written to a file and read again', () => {
 
 // A world in the shape of ferret's openWorld: sectors come and go, objects are new each time, and what `sync` saw is remembered.
 function sectors() {
-  const ears = { data: new Set(), gone: new Set() }, live = new Map(), kept = new Map(), at = { '0_0': [[12, 4], [30, -4]], '1_0': [[45, 4], [52, -4]] }
+  const ears = { data: new Set(), gone: new Set() }, live = new Map(), kept = new Map(), at = { '0_0': [[12, 4], [30, -4]], '1_0': [[45, 4], [52, -4]] }, tile = id => ({ id, key: `64/${id}` })
   const world = {
     props: [], groundAt: () => null,
-    on(n, f) { ears[n].add(f); if (n === 'data') for (const [k, props] of live) f({ key: k }, { props }); return () => ears[n].delete(f) },
-    sync(p) { for (const q of p ? [p] : world.props) kept.set(q.id, q.object.scale.x) },
-    come(k) { const props = at[k].map(([x, z], i) => { const object = new THREE.Object3D(); object.position.set(x, 0, z); object.scale.setScalar(kept.get(`${k}/${i}`) ?? 1); return { id: `${k}/${i}`, kind: 'car', model: `car_${i}`, object } }); live.set(k, props); world.props.push(...props); for (const f of ears.data) f({ key: k }, { props }) },
-    go(k) { live.delete(k); world.props = world.props.filter(p => !p.id.startsWith(k + '/')); for (const f of ears.gone) f({ key: k }) },
+    on(n, f) { ears[n].add(f); if (n === 'data') for (const [k, props] of live) f(tile(k), { props }); return world }, off(n, f) { ears[n].delete(f); return world },
+    sync(...l) { for (const q of l.length ? l : world.props) kept.set(q.id, q.object.scale.x) },
+    come(k) { const props = at[k].map(([x, z], i) => { const object = new THREE.Object3D(); object.position.set(x, 0, z); object.scale.setScalar(kept.get(`${k}/${i}`) ?? 1); return { id: `${k}/${i}`, kind: 'car', model: `car_${i}`, object } }); live.set(k, props); world.props.push(...props); for (const f of ears.data) f(tile(k), { props }) },
+    go(k) { live.delete(k); world.props = world.props.filter(p => !p.id.startsWith(k + '/')); for (const f of ears.gone) f(tile(k)) },
     look: id => world.props.find(p => p.id === id)?.object.scale.x, ears
   }
   return world

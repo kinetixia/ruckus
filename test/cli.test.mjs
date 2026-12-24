@@ -1,3 +1,4 @@
+import { openTown } from '../src/town.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, writeFile, readFile, readdir, mkdir } from 'node:fs/promises'
@@ -28,6 +29,14 @@ test('a cobblecat map is found by itself, rules change it', async () => {
   await writeFile(join(m, 'X-places.json'), JSON.stringify({ format: 'cobblecat-places', version: 1, name: 'X', places: [{ id: 'a/front0', kind: 'shop', at: [0, 0, 12], entrances: [{ at: [0, 0, 6.6], facing: [0, -1] }], source: 'map' }], roads: [], areas: [] }))
   await writeFile(join(d, '.ruckus/rules.json'), '{"places":{"a/front0":{"kind":"bank"}}}')
   const p = await run(d, 'plan'); assert.match(p.text, /X-places\.json/); assert.match(p.text, /bank .*robbery/); assert.match(p.text, /edge of the map/)
+})
+test('a cobblecat map in sectors is found and read like a whole one', async () => {
+  const d = await folder(), m = join(d, 'public/cobblecat/x'); await mkdir(join(m, 'data'), { recursive: true }); const box = (tag, surface, size, position) => ({ tag, surface, box: size, position, rotation: [0, 0, 0, 1] })
+  await writeFile(join(m, 'data/-1_0.json'), JSON.stringify({ solids: [box('ground', 'Pavement', [40, 1, 80], [-20, -0.5, 0]), box('road', 'Asphalt', [40, 1, 8], [-20, -0.48, 0])] }))
+  await writeFile(join(m, 'data/0_0.json'), JSON.stringify({ solids: [box('ground', 'Pavement', [40, 1, 80], [20, -0.5, 0]), box('road', 'Asphalt', [40, 1, 8], [20, -0.48, 0]), box('building', 'Brick', [20, 9, 10], [12, 4.5, 12])] }))
+  await writeFile(join(m, 'world.json'), JSON.stringify({ format: 'sectors', version: 1, size: 64, info: { places: 'places.json' }, sectors: [{ id: '-1_0', data: { file: 'data/-1_0.json' } }, { id: '0_0', data: { file: 'data/0_0.json' } }, { id: '1_0' }] }))
+  await writeFile(join(m, 'places.json'), JSON.stringify({ format: 'cobblecat-places', version: 1, name: 'X', places: [{ id: 'a/front0', kind: 'shop', at: [12, 0, 12], entrances: [{ at: [12, 0, 6.6], facing: [0, -1] }], source: 'map' }], roads: [], areas: [] }))
+  const t = await openTown({ root: d, dir: join(d, '.ruckus') }), at = (x, z) => t.grid.kind[t.grid.index(x, z)]; assert.equal(t.name, 'X'); assert.equal(at(-30, 0), 2); assert.equal(at(30, 0), 2); assert.equal(at(12, 12), 0); assert.match((await run(d, 'plan')).text, /robbery/)
 })
 test('a missing town and bad options are said plainly', async () => { const d = await folder(); await assert.rejects(run(d, 'plan'), /No town found/); await assert.rejects(run(d, 'play', '--town', here, '--runs', '0'), /--runs/); await assert.rejects(run(d, 'install', '--for', 'atari'), /--for/) })
 test('install copies what the engines need', async () => {

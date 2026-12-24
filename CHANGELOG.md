@@ -1,5 +1,11 @@
 # Changes
 
+## 0.2.5
+
+- `bake` reads a map in sectors from cobblecat 0.7 (`build --sectors`).
+- Tried with the real `openWorld` of ferret 0.2: parked cars come and go with their sector there too. In 0.2.4 they stayed in the town forever.
+- A whole city costs no more than a street: with 11 650 places the prompts take 0.06 ms a frame instead of 2.3. The small map no longer keeps a picture of the whole town, and a chase in a big city no longer stops the game with an error.
+
 ## 0.2.4
 
 - Tried with cobblecat 0.6 and its wet winter evening. A car that is taken from the map updates only itself there, not every lamp and tree.

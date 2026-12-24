@@ -14,7 +14,7 @@ export function crowd(t, dt) {
   if (t.crowdAt > 0 || !t.players.length) return
   t.crowdAt = 0.4
   const S = t.set, me = t.players[Math.floor(t.rnd() * t.players.length)], civil = t.people.filter(q => q.role === 'civil')
-  const near = t.places.filter(p => Math.hypot(p.x - me.x, p.z - me.z) < S.near * 1.3 && !p.squares), pull = near.reduce((s, p) => s + kinds[p.kind].crowd * (t.openNow(p) ? 1 : 0.1), 0), want = Math.min(S.people, Math.round((6 + pull * 1.6) * busy(t.hour) * S.crowd * (t.fires.length ? 0.4 : 1)))
+  const near = t.around(me, S.near * 1.3).filter(p => Math.hypot(p.x - me.x, p.z - me.z) < S.near * 1.3 && !p.squares), pull = near.reduce((s, p) => s + kinds[p.kind].crowd * (t.openNow(p) ? 1 : 0.1), 0), want = Math.min(S.people, Math.round((6 + pull * 1.6) * busy(t.hour) * S.crowd * (t.fires.length ? 0.4 : 1)))
   for (const q of civil) if (!q.saw && !q.missedAt && ['walk', 'stand'].includes(q.does)) { const d = Math.min(...t.players.map(p => gap(p, q))); if (d > S.near * 1.6 || (civil.length > want + 6 && d > 40 && t.rnd() < 0.2)) t.people.splice(t.people.indexOf(q), 1) }
   for (let n = 0; n < 3 && civil.length + n < want; n++) {
     // They step out of a door or come around a corner, never out of thin air in plain sight.
@@ -89,7 +89,7 @@ export function stepPeople(t, dt) {
           q.does = 'stand'; q.until = t.time + 2 + 9 * t.rnd(); continue
         }
         if (ways-- <= 0) continue
-        const near = t.places.filter(p => !p.squares && gap(p, q) < 110 && gap(p, q) > 8 && (t.openNow(p) || t.rnd() < 0.15)), p = near.length ? near.reduce((a, b) => (kinds[b.kind].crowd * t.rnd() > kinds[a.kind].crowd * t.rnd() ? b : a)) : null
+        const near = t.around(q, 110).filter(p => !p.squares && gap(p, q) < 110 && gap(p, q) > 8 && (t.openNow(p) || t.rnd() < 0.15)), p = near.length ? near.reduce((a, b) => (kinds[b.kind].crowd * t.rnd() > kinds[a.kind].crowd * t.rnd() ? b : a)) : null
         q.goal = p?.id ?? null; q.way = p ? t.grid.path(q, { x: p.x + (t.rnd() - 0.5) * 2, z: p.z + (t.rnd() - 0.5) * 2 }, 'walk', 20000) : null
         if (!q.way) { q.does = 'stand'; q.until = t.time + 3 + 5 * t.rnd(); q.goal = null }
         continue

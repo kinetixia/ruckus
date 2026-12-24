@@ -27,7 +27,7 @@ export class Hud {
     Object.assign(this, { game, lang, coin, map, slip, purse, keys, lines: [], shown: '', quiet: 0, was: '', wait: 0, off: [] })
     this.host = document.createElement('div'); this.host.className = 'ruckus-hud'; const root = this.host.attachShadow({ mode: 'open' }); root.innerHTML = `<style>${CSS}</style>${BODY}`; parent.append(this.host)
     this.$ = Object.fromEntries([...root.querySelectorAll('[id]')].map(e => [e.id, e])); this.canvas = root.querySelector('canvas'); this.canvas.hidden = !map; this.$.slip.hidden = !slip; this.$.purse.hidden = this.$.loot.hidden = !purse
-    const t = game.town; this.off.push(t.on('*', e => this.hear(e))); if (map) this.#paper()
+    const t = game.town; this.off.push(t.on('*', e => this.hear(e)))
     if (keys) { const press = e => { if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable) return; const n = e.code === 'KeyE' ? 0 : ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code); if (n >= 0) this.take(n) }; addEventListener('keydown', press); this.off.push(() => removeEventListener('keydown', press)) }
   }
   say(group, key, o) { let s = say(this.lang, group, key); for (const k in o) s = s.replace(`{${k}}`, o[k]); return s }
@@ -64,14 +64,16 @@ export class Hud {
     this.shown = key; box.replaceChildren(...this.offers.map((o, i) => { const p = t.byId.get(o.target), b = make(o.crime ? 'crime' : '', ...(this.keys ? [el('kbd', i ? String(i + 1) : 'E')] : []), el('span', this.say('acts', o.act)), el('small', o.ready ? (p ? this.say('kinds', p.kind) : '') : this.say('why', o.why))); b.toggleAttribute('disabled', !o.ready); b.onclick = () => o.ready && this.take(i); return b }))
   }
   // The ground of the town, useful places nearby, and only those police cars you could see or hear.
-  #paper() {
-    const { town: t } = this.game, g = t.grid, c = (this.base = Object.assign(document.createElement('canvas'), { width: g.w, height: g.h })), a = c.getContext('2d'), px = a.createImageData(g.w, g.h)
-    g.kind.forEach((k, n) => px.data.set([...(k === 0 ? [27, 37, 49] : t.quiet.has(n) ? [58, 92, 84] : k === 2 ? [131, 147, 160] : [74, 90, 104]), 255], n * 4)); a.putImageData(px, 0, 0)
-    this.pins = t.places.filter(p => goods[p.kind])
+  // The part of the town around the player, painted again after some thirty metres. A whole city would not fit into a picture on a phone.
+  #paper({ x, z }) {
+    const { town: t } = this.game, g = t.grid, n = Math.ceil(264 / g.cell), c = (this.base ??= Object.assign(document.createElement('canvas'), { width: n, height: n })), a = c.getContext('2d'), px = a.createImageData(n, n), d = new Uint32Array(px.data.buffer)
+    const i0 = Math.round((x - g.x0) / g.cell - n / 2), j0 = Math.round((z - g.z0) / g.cell - n / 2); this.sheet = { x, z, x0: g.x0 + i0 * g.cell, z0: g.z0 + j0 * g.cell, size: n * g.cell }
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const u = i0 + i, v = j0 + j; if (u < 0 || v < 0 || u >= g.w || v >= g.h) continue; const m = v * g.w + u, k = g.kind[m]; d[j * n + i] = k === 0 ? 0xff31251b : t.quiet.has(m) ? 0xff545c3a : k === 2 ? 0xffa09383 : 0xff685a4a }
+    a.putImageData(px, 0, 0); this.pins ??= t.places.filter(p => goods[p.kind])
   }
   #chart(t, me) {
     const x = (this.ctx ??= this.canvas.getContext('2d')), g = t.grid, S = 296, k = me.car ? 1.5 : 2.2, at = (a, b) => [S / 2 + (a - me.x) * k, S / 2 + (b - me.z) * k], pl = this.lang === 'pl' ? 2 : 1
-    x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#1b2531'; x.fillRect(0, 0, S, S); x.drawImage(this.base, ...at(g.x0, g.z0), g.w * g.cell * k, g.h * g.cell * k)
+    x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#1b2531'; x.fillRect(0, 0, S, S); if (!this.sheet || Math.hypot(me.x - this.sheet.x, me.z - this.sheet.z) > 30) this.#paper(me); x.drawImage(this.base, ...at(this.sheet.x0, this.sheet.z0), this.sheet.size * k, this.sheet.size * k)
     const c = t.wantedBy(me); if (c?.hunt && c.state !== 'wanted') for (const q of huntMap(t, c)) { const [a, b] = at(q.x, q.z); if (a < 0 || b < 0 || a > S || b > S) continue; x.fillStyle = `rgba(80,130,255,${0.12 + 0.5 * q.p})`; x.fillRect(a - 2 * k, b - 2 * k, 4 * k, 4 * k) }
     x.font = '700 21px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'
     const dot = (a, b, color, text, r = 15) => { const d = Math.hypot(a - S / 2, b - S / 2), e = S / 2 - 18, m = d > e ? e / d : 1; a = S / 2 + (a - S / 2) * m; b = S / 2 + (b - S / 2) * m; x.globalAlpha = m < 1 ? 0.65 : 1; x.fillStyle = color; x.beginPath(); x.arc(a, b, r, 0, 7); x.fill(); if (text) { x.fillStyle = '#131b26'; x.fillText(text, a, b + 1) } x.globalAlpha = 1 }

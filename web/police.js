@@ -82,7 +82,12 @@ function likely(t, c, from, taken, car) {
   return best < 0 ? { x: c.last.x, z: c.last.z } : { x: t.grid.x(best), z: t.grid.z(best) }
 }
 /** The cloud for a map or a debug view: [{ x, z, p }] with p from 0 to 1. */
-export function huntMap(t, c) { if (!c?.hunt) return []; const k = ground(t), top = Math.max(...c.hunt) || 1, out = []; c.hunt.forEach((v, n) => { if (v > top * 0.02 && k.open[n] >= 0) out.push({ x: t.grid.x(k.open[n]), z: t.grid.z(k.open[n]), p: v / top }) }); return out }
+export function huntMap(t, c) {
+  if (!c?.hunt) return []
+  const k = ground(t), h = c.hunt, out = []; let top = 0; for (let n = 0; n < h.length; n++) if (h[n] > top) top = h[n]
+  if (top) for (let n = 0; n < h.length; n++) if (h[n] > top * 0.02 && k.open[n] >= 0) out.push({ x: t.grid.x(k.open[n]), z: t.grid.z(k.open[n]), p: h[n] / top })
+  return out
+}
 
 /** Sends a car into town, from the station or from the edge of the map, out of sight if possible. */
 export function sendCar(t, role, to, extra = {}) {

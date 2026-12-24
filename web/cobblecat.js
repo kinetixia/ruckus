@@ -26,13 +26,14 @@ export function adoptCars(city, town, { near = 26 } = {}) {
   }
   const drop = id => { const s = list.get(id), c = town.car(id); list.delete(id); if (!c) lost.add(id); else if (!touched(c, s.home)) town.removeCar(c) }
 
-  // From 0.6 on a cobblecat map can update a single prop. Older ones place all of them again.
-  const sync = changed => { if (city.sync.length) for (const p of changed) city.sync(p); else if (changed.length) city.sync() }
+  // Sector worlds and cobblecat from 0.6 on can update a single prop. Older maps place all of them again.
+  const sync = changed => { if (city.on || city.sync.length) for (const p of changed) city.sync(p); else if (changed.length) city.sync() }
 
   sync(city.props.filter(add))
+  const hear = (name, f) => { const off = city.on?.(name, f); return typeof off === 'function' ? off : () => (city.off ? city : city.world)?.off?.(name, f) }
   const off = [
-    city.on?.('data', (sector, { props = [] } = {}) => { sync(props.filter(add)) }),
-    city.on?.('gone', sector => { const key = String(sector?.key ?? sector?.id ?? sector); for (const [id, s] of [...list]) if (s.prop.id !== undefined && sectorOf(s.prop.id) === key) drop(id) })
+    hear('data', (sector, { props = [] } = {}) => { sync(props.filter(add)) }),
+    hear('gone', sector => { const key = String(sector?.id ?? sector); for (const [id, s] of [...list]) if (s.prop.id !== undefined && sectorOf(s.prop.id) === key) drop(id) })
   ]
   return {
     own: c => list.get(c.id)?.still ?? false,
@@ -55,7 +56,7 @@ export function adoptCars(city, town, { near = 26 } = {}) {
       for (const [id, s] of list) if (!town.car(id) && !lost.has(id)) make(id, s)
       wait = 0
     },
-    dispose() { for (const f of off) if (typeof f === 'function') f() }
+    dispose() { for (const f of off) f() }
   }
 }
 

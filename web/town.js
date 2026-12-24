@@ -24,7 +24,7 @@ export class Town {
     if (like) { grid = like.grid; rules = like.rules } // the same town once more, without working it all out again
     this.grid = grid instanceof Grid ? grid : grid.kind instanceof Uint8Array ? new Grid(grid) : Grid.load(grid)
     this.rules = rules; this.set = { ...defaults, ...(rules.set ?? {}), ...set }
-    if (like) for (const k of ['places', 'skipped', 'plan', 'byId', 'fits', 'quiet', 'gates', 'stations', 'wide']) this[k] = like[k]
+    if (like) for (const k of ['places', 'skipped', 'plan', 'byId', 'fits', 'quiet', 'gates', 'stations', 'wide', 'squares']) this[k] = like[k]
     else if (study) this.known(study)
     else this.study(places)
     if (!this.grid.ready) this.warm()
@@ -47,7 +47,12 @@ export class Town {
     for (let i = 0; i < 12 && far.length > 1; i++) g.path(far[(i * 7) % far.length], far[(i * 13 + 1) % far.length], i % 2 ? 'run' : 'walk')
     for (let i = 0; i < 6 && a.length > 1; i++) g.path(a[i % a.length], a[(i + 1 + (i >> 1)) % a.length], 'car')
   }
-  index() { this.byId = new Map(this.places.map(p => [p.id, p])); this.fits = new Map(this.plan.list.map(f => [f.place + '/' + f.act, f])); this.quiet = new Set(this.places.flatMap(p => p.squares ?? [])); this.stations = this.places.filter(p => p.kind === 'police') }
+  // Places by squares of 32 m, so that a city of ten thousand places costs no more in a frame than a street.
+  around({ x, z }, r) {
+    const out = []; for (let i = Math.floor((x - r) / 32); i <= Math.floor((x + r) / 32); i++) for (let j = Math.floor((z - r) / 32); j <= Math.floor((z + r) / 32); j++) for (const n of this.squares.get(i * 65536 + j) ?? []) out.push(n)
+    return out.sort((a, b) => a - b).map(n => this.places[n]).filter(p => Math.abs(p.x - x) < r && Math.abs(p.z - z) < r)
+  }
+  index() { this.squares = new Map(); this.places.forEach((p, n) => { const k = Math.floor(p.x / 32) * 65536 + Math.floor(p.z / 32); if (!this.squares.has(k)) this.squares.set(k, []); this.squares.get(k).push(n) }); this.byId = new Map(this.places.map(p => [p.id, p])); this.fits = new Map(this.plan.list.map(f => [f.place + '/' + f.act, f])); this.quiet = new Set(this.places.flatMap(p => p.squares ?? [])); this.stations = this.places.filter(p => p.kind === 'police') }
   /** The whole town as plain data for a file. `new Town(file)` and all commands read it. */
   file(name = 'Town') {
     const places = this.places.filter(p => !p.squares).map(p => ({ id: p.id, kind: p.kind, at: [p.x, p.y, p.z].map(v => +v.toFixed(2)), ...(p.face && { facing: p.face.map(v => +v.toFixed(3)) }), ...(p.times && { hours: p.times }), source: p.source, ...(p.ring && { ring: p.ring }), ...(p.head && { head: p.head }) }))
@@ -174,7 +179,7 @@ export class Town {
     for (const [id, act] of Object.entries(acts)) {
       if (this.off.has(id) || (act.drive ? false : me.car && id !== 'getout')) continue
       if (act.spots) { for (const s of act.spots(this, me)) add(id, act, s, s); continue }
-      for (const p of this.places) if (Math.abs(p.x - me.x) < act.reach + 6 && Math.abs(p.z - me.z) < act.reach + 6 && (act.anywhere || this.fits.has(p.id + '/' + id))) { const pump = act.drive && p.kind === 'fuel' ? this.pumps.find(q => q.place === p.id && !q.gone && gap(q, me) < act.reach) : null; add(id, act, p, pump ?? p) }
+      for (const p of this.around(me, act.reach + 6)) if ((act.anywhere || this.fits.has(p.id + '/' + id))) { const pump = act.drive && p.kind === 'fuel' ? this.pumps.find(q => q.place === p.id && !q.gone && gap(q, me) < act.reach) : null; add(id, act, p, pump ?? p) }
     }
     return out.sort((a, b) => b.ready - a.ready || a.d - b.d)
   }

@@ -1262,10 +1262,12 @@ var Ruckus = (() => {
   }
   function huntMap(t, c) {
     if (!c?.hunt) return [];
-    const k = ground(t), top = Math.max(...c.hunt) || 1, out2 = [];
-    c.hunt.forEach((v, n) => {
-      if (v > top * 0.02 && k.open[n] >= 0) out2.push({ x: t.grid.x(k.open[n]), z: t.grid.z(k.open[n]), p: v / top });
-    });
+    const k = ground(t), h = c.hunt, out2 = [];
+    let top = 0;
+    for (let n = 0; n < h.length; n++) if (h[n] > top) top = h[n];
+    if (top) {
+      for (let n = 0; n < h.length; n++) if (h[n] > top * 0.02 && k.open[n] >= 0) out2.push({ x: t.grid.x(k.open[n]), z: t.grid.z(k.open[n]), p: h[n] / top });
+    }
     return out2;
   }
   function sendCar(t, role, to, extra = {}) {
@@ -1530,7 +1532,7 @@ var Ruckus = (() => {
     if (t.crowdAt > 0 || !t.players.length) return;
     t.crowdAt = 0.4;
     const S = t.set, me = t.players[Math.floor(t.rnd() * t.players.length)], civil = t.people.filter((q) => q.role === "civil");
-    const near = t.places.filter((p) => Math.hypot(p.x - me.x, p.z - me.z) < S.near * 1.3 && !p.squares), pull = near.reduce((s, p) => s + kinds[p.kind].crowd * (t.openNow(p) ? 1 : 0.1), 0), want = Math.min(S.people, Math.round((6 + pull * 1.6) * busy(t.hour) * S.crowd * (t.fires.length ? 0.4 : 1)));
+    const near = t.around(me, S.near * 1.3).filter((p) => Math.hypot(p.x - me.x, p.z - me.z) < S.near * 1.3 && !p.squares), pull = near.reduce((s, p) => s + kinds[p.kind].crowd * (t.openNow(p) ? 1 : 0.1), 0), want = Math.min(S.people, Math.round((6 + pull * 1.6) * busy(t.hour) * S.crowd * (t.fires.length ? 0.4 : 1)));
     for (const q of civil) if (!q.saw && !q.missedAt && ["walk", "stand"].includes(q.does)) {
       const d = Math.min(...t.players.map((p) => gap(p, q)));
       if (d > S.near * 1.6 || civil.length > want + 6 && d > 40 && t.rnd() < 0.2) t.people.splice(t.people.indexOf(q), 1);
@@ -1657,7 +1659,7 @@ var Ruckus = (() => {
             continue;
           }
           if (ways-- <= 0) continue;
-          const near = t.places.filter((p2) => !p2.squares && gap(p2, q) < 110 && gap(p2, q) > 8 && (t.openNow(p2) || t.rnd() < 0.15)), p = near.length ? near.reduce((a, b) => kinds[b.kind].crowd * t.rnd() > kinds[a.kind].crowd * t.rnd() ? b : a) : null;
+          const near = t.around(q, 110).filter((p2) => !p2.squares && gap(p2, q) < 110 && gap(p2, q) > 8 && (t.openNow(p2) || t.rnd() < 0.15)), p = near.length ? near.reduce((a, b) => kinds[b.kind].crowd * t.rnd() > kinds[a.kind].crowd * t.rnd() ? b : a) : null;
           q.goal = p?.id ?? null;
           q.way = p ? t.grid.path(q, { x: p.x + (t.rnd() - 0.5) * 2, z: p.z + (t.rnd() - 0.5) * 2 }, "walk", 2e4) : null;
           if (!q.way) {
@@ -1928,7 +1930,7 @@ var Ruckus = (() => {
       this.grid = grid instanceof Grid ? grid : grid.kind instanceof Uint8Array ? new Grid(grid) : Grid.load(grid);
       this.rules = rules;
       this.set = { ...defaults, ...rules.set ?? {}, ...set };
-      if (like) for (const k of ["places", "skipped", "plan", "byId", "fits", "quiet", "gates", "stations", "wide"]) this[k] = like[k];
+      if (like) for (const k of ["places", "skipped", "plan", "byId", "fits", "quiet", "gates", "stations", "wide", "squares"]) this[k] = like[k];
       else if (study) this.known(study);
       else this.study(places);
       if (!this.grid.ready) this.warm();
@@ -1977,7 +1979,19 @@ var Ruckus = (() => {
       for (let i = 0; i < 12 && far.length > 1; i++) g.path(far[i * 7 % far.length], far[(i * 13 + 1) % far.length], i % 2 ? "run" : "walk");
       for (let i = 0; i < 6 && a.length > 1; i++) g.path(a[i % a.length], a[(i + 1 + (i >> 1)) % a.length], "car");
     }
+    // Places by squares of 32 m, so that a city of ten thousand places costs no more in a frame than a street.
+    around({ x, z }, r) {
+      const out2 = [];
+      for (let i = Math.floor((x - r) / 32); i <= Math.floor((x + r) / 32); i++) for (let j = Math.floor((z - r) / 32); j <= Math.floor((z + r) / 32); j++) for (const n of this.squares.get(i * 65536 + j) ?? []) out2.push(n);
+      return out2.sort((a, b) => a - b).map((n) => this.places[n]).filter((p) => Math.abs(p.x - x) < r && Math.abs(p.z - z) < r);
+    }
     index() {
+      this.squares = /* @__PURE__ */ new Map();
+      this.places.forEach((p, n) => {
+        const k = Math.floor(p.x / 32) * 65536 + Math.floor(p.z / 32);
+        if (!this.squares.has(k)) this.squares.set(k, []);
+        this.squares.get(k).push(n);
+      });
       this.byId = new Map(this.places.map((p) => [p.id, p]));
       this.fits = new Map(this.plan.list.map((f) => [f.place + "/" + f.act, f]));
       this.quiet = new Set(this.places.flatMap((p) => p.squares ?? []));
@@ -2302,7 +2316,7 @@ var Ruckus = (() => {
           for (const s of act.spots(this, me)) add(id, act, s, s);
           continue;
         }
-        for (const p of this.places) if (Math.abs(p.x - me.x) < act.reach + 6 && Math.abs(p.z - me.z) < act.reach + 6 && (act.anywhere || this.fits.has(p.id + "/" + id))) {
+        for (const p of this.around(me, act.reach + 6)) if (act.anywhere || this.fits.has(p.id + "/" + id)) {
           const pump = act.drive && p.kind === "fuel" ? this.pumps.find((q) => q.place === p.id && !q.gone && gap(q, me) < act.reach) : null;
           add(id, act, p, pump ?? p);
         }
