@@ -75,6 +75,7 @@ export class Town {
     const c = { id: o.id ?? this.name('car'), role: o.role ?? 'civil', model: o.model ?? 'Hatchback', color: o.color ?? this.pick(this.set.paints), plate: o.plate ?? this.plate(), x: o.x ?? 0, z: o.z ?? 0, a: o.a ?? 0, v: 0, locked: o.locked ?? true, guarded: o.guarded ?? this.rnd(), fuel: o.fuel ?? 0.25 + 0.7 * this.rnd(), driver: null, hot: false, stolen: false, health: 100, heat: 0, wreck: false }
     c.px = c.x; c.pz = c.z; c.pa = c.a; this.cars.push(c); this.stands(c, 1); return c
   }
+  removeCar(c) { const i = this.cars.indexOf(c); if (i < 0) return; if (!c.driver) this.stands(c, -1); this.cars.splice(i, 1) }
   addPumps(p, spots) { for (const [i, s] of (spots ?? this.rules.pumps?.[p.id] ?? [this.besideRoad(p)]).entries()) this.pumps.push({ id: `${p.id}/pump-${i + 1}`, place: p.id, x: s.x ?? s[0], z: s.z ?? s[1], leak: 0, heat: 0, gone: false }) }
   besideRoad(p) { const n = this.grid.nearest(p.x, p.z, 'car', 25), g = this.grid; return n < 0 ? { x: p.x, z: p.z } : { x: (g.x(n) + p.x) / 2, z: (g.z(n) + p.z) / 2 } }
   /** Fills car parks and kerbs with parked cars. Give your own cars with addCar instead if the map has them. */

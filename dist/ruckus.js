@@ -2057,6 +2057,12 @@ var Ruckus = (() => {
       this.stands(c, 1);
       return c;
     }
+    removeCar(c) {
+      const i = this.cars.indexOf(c);
+      if (i < 0) return;
+      if (!c.driver) this.stands(c, -1);
+      this.cars.splice(i, 1);
+    }
     addPumps(p, spots) {
       for (const [i, s] of (spots ?? this.rules.pumps?.[p.id] ?? [this.besideRoad(p)]).entries()) this.pumps.push({ id: `${p.id}/pump-${i + 1}`, place: p.id, x: s.x ?? s[0], z: s.z ?? s[1], leak: 0, heat: 0, gone: false });
     }

@@ -1,5 +1,11 @@
 # Changes
 
+## 0.2.2
+
+- Takes an open world that loads sectors around the player, such as ferret's `openWorld`, as `city`. Parked cars come and go with their sector, keep their plates, and stay in the town once somebody has touched them.
+- A saved game remembers which parked cars of the map are gone.
+- A removed car no longer blocks its parking place for the traffic.
+
 ## 0.2.1
 
 - Fits kimpact 0.4: its events, smoothed movement and lighter distant cars. kimpact 0.3 still works.

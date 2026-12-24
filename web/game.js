@@ -29,7 +29,7 @@ export class Ruckus {
     this.town = town instanceof Town ? town : new Town({ seed: (Date.now() % 1e6) + 1, ...town, ...rest })
     const t = this.town; this.ground = groundAt ?? (city ? (x, z) => city.groundAt(x, z)?.y ?? t.grid.height(x, z) : (x, z) => t.grid.height(x, z))
     this.yaw = new THREE.Vector3(); this.me = t.addPlayer({ ...clothes, ...(money !== undefined && { money }), x: player.position.x, z: player.position.z, a: this.#angle(player) })
-    this.parked = city && !t.cars.length ? adoptCars(city, t) : null; if (!city && parked) t.parkCars(parked)
+    this.parked = city && (!t.cars.length || city.on) ? adoptCars(city, t) : null; if (!city && parked) t.parkCars(parked)
     if (kimpact) { this.kimpact = kimpact; look ??= new kimpact.Look(THREE, { detail }); const m = kimpactModels(THREE, { look, detail, where: p => this.#where(p), ...kimpact }); person ??= m.person; car ??= c => m.car(c, o => this.near.get(o.id)); this.jobs = m.prepare }
     this.view = new TownView(THREE, scene, t, { groundAt: this.ground, renderer, rich, own: o => this.own.has(o.id) || !!this.parked?.own(o), person: person && (q => this.#thrown(q, person(q))), car })
     this.ready = this.#prepare()
@@ -58,7 +58,7 @@ export class Ruckus {
   drive(input) { Object.assign(this.input, input) }
   /** Makes a car of your own game real for the town: it can be stolen, seen, reported and burnt. You keep drawing and moving it. */
   addCar(object, { model = 'Hatchback', color = '#7d8286', front = '-z', ...rest } = {}) { const c = this.town.addCar({ ...rest, model, color, x: object.position.x, z: object.position.z, a: this.#angle(object, front) }); this.own.set(c.id, object); object.userData.ruckusFront = front; return c }
-  removeCar(c) { this.own.delete(c.id); this.#soft(c.id); this.town.cars = this.town.cars.filter(q => q !== c) }
+  removeCar(c) { this.own.delete(c.id); this.#soft(c.id); this.town.removeCar(c) }
   /** Keeps a walking player out of the cars and people of the town. Changes and returns the point. */
   pushOut(p, r = 0.3) {
     for (const c of this.town.cars) {
@@ -142,14 +142,14 @@ export class Ruckus {
     v.update = (o, s, dt, far, pose) => { const b = this.fallen.get(q.id); if (!b) return plain.call(v, o, s, dt, far, pose); v.wear?.(o); v.view.from?.(far); v.group.position.set(0, 0, 0); v.group.rotation.set(0, 0, 0); v.view.update(b.p, dt) }
     return v
   }
-  save() { return this.town.save() }
+  save() { return { ...this.town.save(), ...(this.parked && { parked: this.parked.save() }) } }
   /** Goes on from a saved game. The player is put where they stood. */
   load(data) {
     for (const id of [...this.near.keys(), ...this.moving.keys()]) this.#soft(id)
     for (const b of this.fallen.values()) this.physics.remove(b.p)
-    this.fallen.clear(); this.town.load(data); const id = this.me.id; this.me = this.town.players.find(p => p.id === id) ?? this.town.players[0]; this.car = this.town.car(this.me.car) ?? null; this.player.visible = !this.car
+    this.fallen.clear(); this.town.load(data); this.parked?.load(data.parked); const id = this.me.id; this.me = this.town.players.find(p => p.id === id) ?? this.town.players[0]; this.car = this.town.car(this.me.car) ?? null; this.player.visible = !this.car
     if (this.car && this.physics && !this.own.has(this.car.id)) { const p = this.#solid(this.car); p.state.occupants.driver ??= this.kimpact.newOccupant({ belted: true, door: -1 }) }
     if (this.car) this.#follow(this.car); else this.#move(this.me)
   }
-  dispose() { this.gone = true; for (const f of this.off) f(); if (this.physics) { for (const id of [...this.near.keys(), ...this.moving.keys()]) this.#soft(id); for (const b of this.fallen.values()) this.physics.remove(b.p) } this.view.dispose(); this.hud?.dispose() }
+  dispose() { this.gone = true; for (const f of this.off) f(); this.parked?.dispose(); if (this.physics) { for (const id of [...this.near.keys(), ...this.moving.keys()]) this.#soft(id); for (const b of this.fallen.values()) this.physics.remove(b.p) } this.view.dispose(); this.hud?.dispose() }
 }

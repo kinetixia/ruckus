@@ -1,7 +1,7 @@
 {
   "name": "ruckus",
   "displayName": "ruckus",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "City mechanics that know where they are: shops can be robbed, alleys hide you, petrol stations burn. With witnesses, police and consequences that hang together, for browser games and ordinary games.",
   "author": { "name": "Kinetixia", "email": "kinetixia@proton.me" },
   "repository": "https://github.com/kinetixia/ruckus",

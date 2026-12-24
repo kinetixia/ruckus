@@ -59,3 +59,33 @@ test('people far away cost a handful of draw calls, models are only built for th
   assert.ok(made >= 2); assert.ok([...r.view.drawn.values()].filter(v => v.on).length <= 2); let meshes = 0; r.view.crowd.sets.forEach(s => { if (s.m.visible) meshes++ }); assert.ok(meshes <= 14); assert.ok(r.view.crowd.torso.m.count >= 10)
 })
 test('a town read from a scene can be written to a file and read again', () => { const { ruckus: r } = game(), f = JSON.parse(JSON.stringify(r.town.file('Test'))), t = new Town(f); assert.deepEqual(t.plan.list.length, r.town.plan.list.length); assert.equal(f.places.find(p => p.kind === 'bank').hours, '24/7') })
+
+// A world in the shape of ferret's openWorld: sectors come and go, objects are new each time, and what `sync` saw is remembered.
+function sectors() {
+  const ears = { data: new Set(), gone: new Set() }, live = new Map(), kept = new Map(), at = { '0_0': [[12, 4], [30, -4]], '1_0': [[45, 4], [52, -4]] }
+  const world = {
+    props: [], groundAt: () => null,
+    on(n, f) { ears[n].add(f); if (n === 'data') for (const [k, props] of live) f({ key: k }, { props }); return () => ears[n].delete(f) },
+    sync(p) { for (const q of p ? [p] : world.props) kept.set(q.id, q.object.scale.x) },
+    come(k) { const props = at[k].map(([x, z], i) => { const object = new THREE.Object3D(); object.position.set(x, 0, z); object.scale.setScalar(kept.get(`${k}/${i}`) ?? 1); return { id: `${k}/${i}`, kind: 'car', model: `car_${i}`, object } }); live.set(k, props); world.props.push(...props); for (const f of ears.data) f({ key: k }, { props }) },
+    go(k) { live.delete(k); world.props = world.props.filter(p => !p.id.startsWith(k + '/')); for (const f of ears.gone) f({ key: k }) },
+    look: id => world.props.find(p => p.id === id)?.object.scale.x, ears
+  }
+  return world
+}
+test('cars come and go with the sectors of an open world, a stolen one stays', () => {
+  const city = sectors(); city.come('0_0'); const { ruckus: r } = game({ city }), t = r.town, busy = () => t.grid.busy.reduce((a, b) => a + b, 0); run(r, 1); assert.equal(t.cars.filter(c => c.home).length, 2); const before = busy()
+  city.come('1_0'); const c = t.car('parked-1_0/0'), plate = c.plate, other = t.car('parked-1_0/1').plate; assert.equal(t.cars.filter(c => c.home).length, 4)
+  city.go('1_0'); assert.equal(t.cars.filter(c => c.home).length, 2); assert.equal(busy(), before); run(r, 1)
+  city.come('1_0'); const mine = t.car('parked-1_0/0'); assert.equal(mine.plate, plate, 'the same car again'); mine.locked = false; t.enter(r.me, mine); mine.stolen = true; run(r, 1); mine.x = mine.px = 5; mine.z = mine.pz = 1; run(r, 1); assert.ok(city.look('1_0/0') < 0.01)
+  city.go('1_0'); assert.equal(t.car('parked-1_0/0'), mine); assert.ok(!t.car('parked-1_0/1')); run(r, 1); assert.ok(!r.view.own(mine), 'the town draws it now')
+  city.come('1_0'); assert.equal(t.cars.filter(c => c.id === 'parked-1_0/0').length, 1); assert.ok(city.look('1_0/0') < 0.01); assert.equal(city.look('1_0/1'), 1); assert.equal(t.car('parked-1_0/1').plate, other)
+  t.leave(r.me); r.removeCar(mine); run(r, 1); city.go('1_0'); city.come('1_0'); assert.ok(!t.car('parked-1_0/0'), 'gone for good'); assert.ok(city.look('1_0/0') < 0.01)
+  r.dispose(); assert.equal(city.ears.data.size + city.ears.gone.size, 0)
+})
+test('a saved game goes on with other sectors around the player', () => {
+  const city = sectors(); city.come('0_0'); city.come('1_0'); const { ruckus: r } = game({ city }), t = r.town; r.removeCar(t.car('parked-0_0/1')); const c = t.car('parked-1_0/0'); c.stolen = true; run(r, 1)
+  const s = JSON.parse(JSON.stringify(r.save())); assert.deepEqual(s.parked, ['parked-0_0/1']); city.go('1_0'); r.load(s)
+  assert.ok(t.car('parked-1_0/0')?.stolen); assert.ok(!t.car('parked-1_0/1'), 'nobody touched it and its sector is away'); assert.ok(!t.car('parked-0_0/1')); assert.ok(t.car('parked-0_0/0')); run(r, 1)
+  city.come('1_0'); assert.ok(t.car('parked-1_0/1')); assert.ok(city.look('1_0/0') < 0.01)
+})
