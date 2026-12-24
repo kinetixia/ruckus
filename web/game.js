@@ -9,11 +9,12 @@ import { Hud } from './hud.js'
 import { readScene } from './scene.js'
 import { adoptCars } from './cobblecat.js'
 import { kimpactModels } from './kimpact.js'
+import { walker } from './walker.js'
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), size = { Van: [2, 2.1, 5.2], Tiny: [1.6, 1.5, 3.6] }
 
 /**
- * player: the Object3D that walks. front: '-z' or '+z', the side its face is on (many downloaded characters look along +z).
+ * player: the Object3D that walks, or a person of kimpact (`play.person(...)`), who is then hidden in cars, carried along and moved by itself. front: '-z' or '+z', the side its face is on (many downloaded characters look along +z).
  * town: the baked file, or left out to read the streets from the scene (`read` holds the options of readScene).
  * kimpact: { ...everything from kimpact/index.js, Look, PersonView } for its cars and people.
  * clothes: { top, bottom, hat } colours of the player. parked: how many cars to park when the map has none.
@@ -24,19 +25,22 @@ export function addRuckus(THREE, options) { return new Ruckus(THREE, options) }
 export class Ruckus {
   constructor(THREE, { scene, camera, player, front = '-z', town, read, city, physics, kimpact, look, detail = 0.45, clothes = {}, parked = 14, lang = 'en', money, hud = true, keys = true, on = {}, groundAt, person, car, rich, renderer, solid = 4, ...rest }) {
     if (!scene || !camera || !player) throw new Error('addRuckus needs scene, camera and player')
-    Object.assign(this, { T: THREE, scene, camera, player, front, city, physics, on, solid, near: new Map(), moving: new Map(), fallen: new Map(), own: new Map(), input: { throttle: 0, brake: 0, steer: 0, handbrake: 0 }, off: [] })
-    town ??= readScene(THREE, scene, { start: player.position, ...read, skip: [player, ...(read?.skip ?? [])] })
+    if (player.walker) { if (!physics) throw new Error('A player from kimpact needs physics too'); player = walker(THREE, player, physics); player.read(); front = '-z' }
+    Object.assign(this, { T: THREE, scene, camera, player, front, city, physics, on, solid, near: new Map(), moving: new Map(), fallen: new Map(), own: new Map(), input: { throttle: 0, brake: 0, steer: 0, handbrake: 0 }, off: [], news: [] })
+    town ??= readScene(THREE, scene, { start: player.position, ...read, skip: [player.body?.view?.group ?? player, ...(read?.skip ?? [])] })
     this.town = town instanceof Town ? town : new Town({ seed: (Date.now() % 1e6) + 1, ...town, ...rest })
     const t = this.town; this.ground = groundAt ?? (city ? (x, z) => city.groundAt(x, z)?.y ?? t.grid.height(x, z) : (x, z) => t.grid.height(x, z))
     this.yaw = new THREE.Vector3(); this.me = t.addPlayer({ ...clothes, ...(money !== undefined && { money }), x: player.position.x, z: player.position.z, a: this.#angle(player) })
     this.parked = city && (!t.cars.length || city.on) ? adoptCars(city, t) : null; if (!city && parked) t.parkCars(parked)
-    if (kimpact) { this.kimpact = kimpact; look ??= new kimpact.Look(THREE, { detail }); const m = kimpactModels(THREE, { look, detail, where: p => this.#where(p), ...kimpact }); person ??= m.person; car ??= c => m.car(c, o => this.near.get(o.id)); this.jobs = m.prepare }
+    if (kimpact) { this.kimpact = kimpact; look ??= new kimpact.Look(THREE, { detail }); const m = kimpactModels(THREE, { look, detail, where: p => this.#where(p), ...kimpact }); if (!person || !car) this.jobs = m.prepare; person ??= m.person; car ??= c => m.car(c, o => this.near.get(o.id)) }
     this.view = new TownView(THREE, scene, t, { groundAt: this.ground, renderer, rich, own: o => this.own.has(o.id) || !!this.parked?.own(o), person: person && (q => this.#thrown(q, person(q))), car })
     this.ready = this.#prepare()
     if (physics) { if (!physics.addCar || !kimpact) throw new Error('With physics, pass kimpact: { ...kimpact, Look, PersonView } too'); const ear = (n, e) => this.#hear(n, e); if (physics.ears) { physics.ears.add(ear); this.off.push(() => physics.ears.delete(ear)) } else { const was = physics.on; physics.on = (n, e) => { was?.(n, e); ear(n, e) }; this.off.push(() => { physics.on = was }) } }
     const hear = (n, f) => this.off.push(t.on(n, f)), mine = f => e => e.who === this.me.id && f(e)
-    hear('entered', mine(e => { this.car = t.car(e.car); player.visible = false; Object.assign(this.input, { throttle: 0, brake: 0, steer: 0, handbrake: 0 }); if (physics && !this.own.has(e.car)) { const p = this.#solid(this.car); p.state.occupants.driver ??= kimpact.newOccupant({ belted: true, airbag: p.card.airbag !== false, door: -1 }) } on.enter?.(this.car, this.own.get(e.car) ?? null) }))
-    hear('left', mine(e => { const p = this.near.get(e.car); if (p) { p.input = { throttle: 0, brake: 0, steer: 0, handbrake: 1 }; delete p.state.occupants.driver } this.car = null; player.visible = true; this.#move(e); on.leave?.(e) }))
+    hear('entered', mine(e => { this.car = t.car(e.car); this.#seen(false); Object.assign(this.input, { throttle: 0, brake: 0, steer: 0, handbrake: 0 }); if (physics && !this.own.has(e.car)) { const p = this.#solid(this.car); p.state.occupants.driver ??= kimpact.newOccupant({ belted: true, airbag: p.card.airbag !== false, door: -1 }) } on.enter?.(this.car, this.own.get(e.car) ?? null) }))
+    hear('left', mine(e => { const p = this.near.get(e.car), v = p?.body.linvel(); if (p) { p.input = { throttle: 0, brake: 0, steer: 0, handbrake: 1 }; delete p.state.occupants.driver } this.car = null; this.#seen(true); this.#move(e); if (v) player.fly?.(v); on.leave?.(e) }))
+    // Right away, also when the game itself hurt the player between two frames.
+    for (const n of ['patched', 'arrested']) hear(n, mine(e => { if (n === 'patched' && player.body) player.body.legs = 0; if (e.moved) this.#move(e) }))
     hear('wreck', e => { if (e.car === this.me.car) { t.leave(this.me); t.hurt(this.me, 60, 'fire') } })
     if (physics) { hear('struck', e => this.#throw(e)); hear('blast', e => physics.blast({ x: e.x, y: this.ground(e.x, e.z) + 0.6, z: e.z }, e.power * 1.5)) }
     this.hud = hud && typeof document !== 'undefined' ? new Hud(this, { lang, keys, ...(hud === true ? {} : hud) }) : null
@@ -51,7 +55,7 @@ export class Ruckus {
   }
 
   /** What the player can do right now, best first, at most `most`. Draw your own prompts from it if you pass hud: false. */
-  offers(most = 3) { const seen = new Set(), { town: t, me } = this; return t.doing(me) || (me.car && me.speed > 7) ? [] : t.offers(me).filter(o => (o.ready || (o.d < 2.6 && o.why !== 'busy')) && !seen.has(o.act) && seen.add(o.act)).slice(0, most) }
+  offers(most = 3) { const seen = new Set(), { town: t, me } = this; return this.player.body?.down || t.doing(me) || (me.car && me.speed > 7) ? [] : t.offers(me).filter(o => (o.ready || (o.d < 2.6 && o.why !== 'busy')) && !seen.has(o.act) && seen.add(o.act)).slice(0, most) }
   /** Does the first offer, or the one you give. While something is going on it stops that instead. */
   act(offer = this.offers(1)[0]) { const { town: t, me } = this; if (t.doing(me)) { t.stop(me); return true } return !!offer?.ready && t.begin(me, offer) }
   /** Steering of the car the player sits in: throttle, brake, handbrake 0 to 1, steer -1 (left) to 1. Cars of your own you steer yourself. */
@@ -73,9 +77,12 @@ export class Ruckus {
   /** Call once per frame after your own movement and physics, before you render. */
   update(dt) {
     dt = Math.min(dt, 0.25); const { town: t, me, player } = this
+    player.read?.(); if (player.body?.down && t.doing(me)) t.stop(me)
     if (this.car) this.#ride(dt); else { me.x = player.position.x; me.z = player.position.z; me.a = this.#angle(player) }
     for (const [id, o] of this.own) { const c = t.car(id); if (!c) { this.own.delete(id); continue } this.#set(c, o.position.x, o.position.z, this.#angle(o, o.userData.ruckusFront)); if (id === me.car) this.#follow(o.position) }
     if (this.physics) this.#together(dt)
+    for (const f of this.news.splice(0)) f()
+    if (player.body) player.body.health = me.health
     t.step(dt)
     if (!this.car && (me.x !== player.position.x || me.z !== player.position.z)) this.#move(me) // the town put the player elsewhere
     this.parked?.update(me); this.view.update(this.camera, dt); this.hud?.update(dt)
@@ -84,8 +91,9 @@ export class Ruckus {
   #angle(o, front = this.front) { const v = this.yaw.set(0, 0, front === '+z' ? 1 : -1).applyQuaternion(o.quaternion); return Math.atan2(-v.x, -v.z) }
   #set(c, x, z, a) { c.x = c.px = x; c.z = c.pz = z; c.a = c.pa = a }
   #size(c) { const k = this.kimpact?.cars[c.model]; return k ? [k.width, k.height, k.length] : size[c.model] ?? [1.8, 1.5, 4.3] }
-  #follow({ x, y, z }) { this.player.position.set(x, y ?? this.ground(x, z), z) }
-  #move({ x, z }) { const y = this.ground(x, z); this.me.px = x; this.me.pz = z; this.player.position.set(x, y, z); this.on.move?.({ x, y, z }) }
+  #follow({ x, y, z }) { this.player.position.set(x, y ?? this.ground(x, z), z); this.player.write?.() }
+  #seen(on) { this.player.visible = on; this.player.sit?.(on ? null : this.near.get(this.car?.id) ?? this.car) }
+  #move({ x, z }) { const y = this.ground(x, z); this.me.px = x; this.me.pz = z; this.player.position.set(x, y, z); this.player.write?.(); this.on.move?.({ x, y, z }) }
   // The player's car: from the physics, or a simple one that stays on the ground and out of walls.
   #ride(dt) {
     const c = this.car, p = this.near.get(c.id), i = this.input, go = c.fuel > 0 ? i.throttle : 0; if (this.own.has(c.id)) return
@@ -124,10 +132,12 @@ export class Ruckus {
     for (const id of [...near.keys(), ...moving.keys()]) if (!t.car(id)) this.#soft(id)
     for (const [id, b] of this.fallen) { const q = t.who(id), body = b.p.down?.parts.LowerTorso?.body; b.t += dt; if (q?.does === 'down' && body) { const p = body.translation(); if (t.grid.free(p.x, p.z)) { q.x = q.px = p.x; q.z = q.pz = p.z } } else if (!q || b.t > 1) { physics.remove(b.p); this.fallen.delete(id) } }
   }
+  // The physics tells this in the middle of its step. The town hears it in `update`, because it may put the player somewhere else.
   #hear(name, e) {
-    const { town: t, me } = this, mine = this.near.get(me.car)
-    if (name === 'crash' && e.at) t.impact(e.at.x, e.at.z, e.g * 15, me)
-    if (name === 'hurt' && mine && e.car === mine && e.harm?.damage) t.hurt(me, Math.min(70, e.harm.damage * 0.8), 'crash')
+    const { town: t, news } = this, mine = this.near.get(this.me.car), body = this.player.body, d = e?.harm?.damage
+    if (name === 'crash' && e.at) { const { x, z } = e.at, force = e.g * 15; news.push(() => t.impact(x, z, force, this.me)) }
+    if (name === 'hurt' && d && body && e.person === body) news.push(() => t.hurt(this.me, d, e.car ? 'car' : 'fall'))
+    else if (name === 'hurt' && d && mine && e.car === mine && !e.person) news.push(() => t.hurt(this.me, Math.min(70, d * 0.8), 'crash'))
   }
   // Whoever is run over becomes a falling body for a while, and the town's person lies where that body came to rest.
   #throw(e) {
@@ -147,7 +157,7 @@ export class Ruckus {
   load(data) {
     for (const id of [...this.near.keys(), ...this.moving.keys()]) this.#soft(id)
     for (const b of this.fallen.values()) this.physics.remove(b.p)
-    this.fallen.clear(); this.town.load(data); this.parked?.load(data.parked); const id = this.me.id; this.me = this.town.players.find(p => p.id === id) ?? this.town.players[0]; this.car = this.town.car(this.me.car) ?? null; this.player.visible = !this.car
+    this.fallen.clear(); this.town.load(data); this.parked?.load(data.parked); const id = this.me.id; this.me = this.town.players.find(p => p.id === id) ?? this.town.players[0]; this.car = this.town.car(this.me.car) ?? null; this.news.length = 0; this.#seen(!this.car)
     if (this.car && this.physics && !this.own.has(this.car.id)) { const p = this.#solid(this.car); p.state.occupants.driver ??= this.kimpact.newOccupant({ belted: true, door: -1 }) }
     if (this.car) this.#follow(this.car); else this.#move(this.me)
   }

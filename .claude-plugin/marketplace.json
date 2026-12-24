@@ -1,5 +1,5 @@
 {
   "name": "ruckus",
   "owner": { "name": "Kinetixia", "email": "kinetixia@proton.me" },
-  "plugins": [{ "name": "ruckus", "version": "0.2.2", "source": "./", "category": "development", "description": "City mechanics that know where they are: robberies, witnesses, police, car theft and fire for browser games and ordinary games." }]
+  "plugins": [{ "name": "ruckus", "version": "0.2.3", "source": "./", "category": "development", "description": "City mechanics that know where they are: robberies, witnesses, police, car theft and fire for browser games and ordinary games." }]
 }

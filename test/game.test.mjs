@@ -89,3 +89,26 @@ test('a saved game goes on with other sectors around the player', () => {
   assert.ok(t.car('parked-1_0/0')?.stolen); assert.ok(!t.car('parked-1_0/1'), 'nobody touched it and its sector is away'); assert.ok(!t.car('parked-0_0/1')); assert.ok(t.car('parked-0_0/0')); run(r, 1)
   city.come('1_0'); assert.ok(t.car('parked-1_0/1')); assert.ok(city.look('1_0/0') < 0.01)
 })
+
+// The parts of a kimpact world and of its person that the town touches.
+function body(x, z) {
+  const at = { x, y: 0.9, z }, calls = [], physics = { ears: new Set(), addCar() {}, where: p => ({ position: { ...at } }), rise(p) { p.down = null; calls.push('rise') }, fall(p, o) { p.down = { parts: { LowerTorso: { body: { translation: () => ({ ...at, y: 0.2 }) } } } }; calls.push('fall') }, remove() {}, blast() {}, world: {} }
+  const me = { kind: 'person', height: 1.76, health: 100, legs: 0.4, angle: 1, down: null, view: { group: new THREE.Group() }, walker: { on: true, setTranslation: p => Object.assign(at, p), setLinvel() {}, setEnabled(on) { this.on = on } } }
+  return { at, calls, physics, me }
+}
+test('a person from kimpact is the player as it is', () => {
+  const { at, calls, physics, me } = body(20, 7), kimpact = { Look: class {}, cars: { Hatchback: { width: 1.8, height: 1.5, length: 4.2 } } }, scene = level()
+  const r = addRuckus(THREE, { scene, camera: new THREE.PerspectiveCamera(), player: me, physics, kimpact, person: () => ({ group: new THREE.Group(), update() {} }), car: () => ({ group: new THREE.Group(), update() {} }), hour: 14, seed: 3, parked: 0, hud: false }), t = r.town
+  r.physics = null // only the player is under test, not the cars
+  run(r, 0.2); assert.ok(Math.abs(r.player.position.y - 0.02) < 1e-9, 'feet, not the middle'); assert.equal(r.me.a, 1); at.x = 21; run(r, 0.1); assert.equal(r.me.x, 21)
+  const mine = new THREE.Group(); mine.position.set(20, 0, 2); const c = r.addCar(mine, { locked: false }); t.enter(r.me, c); assert.equal(me.walker.on, false); assert.equal(me.view.group.visible, false); assert.ok(me.seat && me.away)
+  mine.position.x = 24; run(r, 0.2); assert.equal(at.x, 24, 'comes along'); t.leave(r.me); assert.equal(me.walker.on, true); assert.equal(me.view.group.visible, true); assert.ok(!me.seat && !me.away); run(r, 0.1); assert.ok(Math.hypot(at.x - c.x, at.z - c.z) < 4)
+  const hurt = d => { for (const f of physics.ears) f('hurt', { person: me, harm: { damage: d }, speed: 6 }) }; hurt(30); assert.equal(r.me.health, 100, 'not in the middle of a physics step'); run(r, 0.05); assert.equal(r.me.health, 70); assert.equal(me.health, 70)
+  physics.fall(me); run(r, 0.1); assert.deepEqual(r.offers(), []); const x = at.x, z = at.z; hurt(90); run(r, 0.1); assert.equal(r.me.health, 100); assert.equal(me.health, 100); assert.equal(me.down, null); assert.equal(me.legs, 0); assert.ok(calls.includes('rise')); assert.ok(Math.hypot(at.x - x, at.z - z) > 5, 'at the hospital'); r.dispose()
+  assert.throws(() => addRuckus(THREE, { scene, camera: new THREE.PerspectiveCamera(), player: me }), /physics/)
+})
+
+test('badly hurt behind the wheel, the player wakes up at the hospital and not at the car', () => {
+  const moves = [], { ruckus: r, player } = game({ parked: 0, on: { move: p => moves.push(p) } }), t = r.town, c = t.addCar({ x: 20, z: 2, a: -Math.PI / 2, locked: false }); t.enter(r.me, c); run(r, 0.2); t.hurt(r.me, 200, 'crash'); run(r, 0.2)
+  assert.equal(r.car, null); assert.equal(player.visible, true); assert.ok(Math.hypot(player.position.x - 20, player.position.z - 2) > 8); assert.equal(moves.length, 2)
+})

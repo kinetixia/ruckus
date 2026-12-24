@@ -1,5 +1,12 @@
 # Changes
 
+## 0.2.3
+
+- `player` may be a person from kimpact's `play.person(...)`. ruckus hides them in cars, takes them along, puts them back on their feet and shares their health with the town.
+- Badly hurt in a crash, the player now wakes up at the hospital. Until now they could be left standing at the car.
+- Crashes and injuries from the physics reach the town between two steps, not in the middle of one.
+- With your own models for people and cars, those of kimpact are no longer prepared for nothing.
+
 ## 0.2.2
 
 - Takes an open world that loads sectors around the player, such as ferret's `openWorld`, as `city`. Parked cars come and go with their sector, keep their plates, and stay in the town once somebody has touched them.
