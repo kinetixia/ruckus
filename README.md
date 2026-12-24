@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/banner-still.webp">
-    <img src="docs/images/banner.webp" width="100%" alt="The six letters of ruckus stand masked in a police line-up. The letter c is red. When the searchlight comes, it turns round and is white like the others. Once the light is gone, it turns red again">
+    <img src="docs/images/banner.webp" width="100%" alt="A closed shop shutter at night. Somebody sprays the word ruckus on it, the paint runs, and then blue and red police lights flash over the wet pavement">
   </picture>
 </p>
 

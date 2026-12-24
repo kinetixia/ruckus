@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="images/banner-still.webp">
-  <img src="images/banner.webp" width="100%" alt="Sześć liter ruckus stoi w maskach na okazaniu. Czerwone c odwraca się, gdy nadchodzi światło, i jest białe jak reszta">
+  <img src="images/banner.webp" width="100%" alt="Zamknięta roleta sklepu w nocy. Ktoś maluje na niej sprayem napis ruckus, farba spływa, a potem mokry chodnik oświetlają niebieskie i czerwone światła policji">
 </picture>
 
 # ruckus po polsku
