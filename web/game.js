@@ -33,7 +33,7 @@ export class Ruckus {
     if (kimpact) { this.kimpact = kimpact; look ??= new kimpact.Look(THREE, { detail }); const m = kimpactModels(THREE, { look, detail, where: p => this.#where(p), ...kimpact }); person ??= m.person; car ??= c => m.car(c, o => this.near.get(o.id)); this.jobs = m.prepare }
     this.view = new TownView(THREE, scene, t, { groundAt: this.ground, renderer, rich, own: o => this.own.has(o.id) || !!this.parked?.own(o), person: person && (q => this.#thrown(q, person(q))), car })
     this.ready = this.#prepare()
-    if (physics) { if (!physics.addCar || !kimpact) throw new Error('With physics, pass kimpact: { ...kimpact, Look, PersonView } too'); const was = physics.on; physics.on = (n, e) => { was?.(n, e); this.#hear(n, e) } }
+    if (physics) { if (!physics.addCar || !kimpact) throw new Error('With physics, pass kimpact: { ...kimpact, Look, PersonView } too'); const ear = (n, e) => this.#hear(n, e); if (physics.ears) { physics.ears.add(ear); this.off.push(() => physics.ears.delete(ear)) } else { const was = physics.on; physics.on = (n, e) => { was?.(n, e); ear(n, e) }; this.off.push(() => { physics.on = was }) } }
     const hear = (n, f) => this.off.push(t.on(n, f)), mine = f => e => e.who === this.me.id && f(e)
     hear('entered', mine(e => { this.car = t.car(e.car); player.visible = false; Object.assign(this.input, { throttle: 0, brake: 0, steer: 0, handbrake: 0 }); if (physics && !this.own.has(e.car)) { const p = this.#solid(this.car); p.state.occupants.driver ??= kimpact.newOccupant({ belted: true, airbag: p.card.airbag !== false, door: -1 }) } on.enter?.(this.car, this.own.get(e.car) ?? null) }))
     hear('left', mine(e => { const p = this.near.get(e.car); if (p) { p.input = { throttle: 0, brake: 0, steer: 0, handbrake: 1 }; delete p.state.occupants.driver } this.car = null; player.visible = true; this.#move(e); on.leave?.(e) }))
@@ -116,10 +116,10 @@ export class Ruckus {
       if (far > 32) { this.#still(c.id); continue }
       const s = t.shown(c), [w, h, l] = this.#size(c), y = this.ground(s.x, s.z) + h / 2 + 0.1; let k = moving.get(c.id)
       if (!k) { k = world.createRigidBody(R.RigidBodyDesc.kinematicVelocityBased().setTranslation(s.x, y, s.z).setRotation({ x: 0, y: Math.sin(s.a / 2), z: 0, w: Math.cos(s.a / 2) })); physics.describe(world.createCollider(R.ColliderDesc.cuboid(w / 2, h / 2 - 0.1, l / 2), k), { surface: 'Metal' }); moving.set(c.id, k); continue }
-      // It is pushed towards its place with a speed, so that it hits others the way a moving car does.
-      const q = k.translation(), r = k.rotation(), turn = s.a - 2 * Math.atan2(r.y, r.w), dx = s.x - q.x, dy = y - q.y, dz = s.z - q.z, f = 1 / Math.max(dt, 1 / 120)
+      // It moves with the speed the car has in the town, so that it hits others the way a moving car does, and drifts back to its place.
+      const q = k.translation(), r = k.rotation(), was = k.userData ?? { x: s.x, z: s.z, a: s.a }, f = 1 / Math.max(dt, 1e-3), round = v => Math.atan2(Math.sin(v), Math.cos(v)), dx = s.x - q.x, dy = y - q.y, dz = s.z - q.z; k.userData = { x: s.x, z: s.z, a: s.a }
       if (Math.hypot(dx, dz) > 4) { k.setTranslation({ x: s.x, y, z: s.z }, true); k.setLinvel({ x: 0, y: 0, z: 0 }, true); continue }
-      k.setLinvel({ x: dx * f, y: dy * f, z: dz * f }, true); k.setAngvel({ x: 0, y: Math.atan2(Math.sin(turn), Math.cos(turn)) * f, z: 0 }, true)
+      k.setLinvel({ x: (s.x - was.x) * f + dx * 8, y: dy * 8, z: (s.z - was.z) * f + dz * 8 }, true); k.setAngvel({ x: 0, y: round(s.a - was.a) * f + round(s.a - 2 * Math.atan2(r.y, r.w)) * 8, z: 0 }, true)
     }
     for (const id of [...near.keys(), ...moving.keys()]) if (!t.car(id)) this.#soft(id)
     for (const [id, b] of this.fallen) { const q = t.who(id), body = b.p.down?.parts.LowerTorso?.body; b.t += dt; if (q?.does === 'down' && body) { const p = body.translation(); if (t.grid.free(p.x, p.z)) { q.x = q.px = p.x; q.z = q.pz = p.z } } else if (!q || b.t > 1) { physics.remove(b.p); this.fallen.delete(id) } }
@@ -132,6 +132,7 @@ export class Ruckus {
   // Whoever is run over becomes a falling body for a while, and the town's person lies where that body came to rest.
   #throw(e) {
     const { town: t, physics } = this, q = t.who(e.person), c = t.car(e.car); if (!q || !c || this.fallen.size > 4) return
+    const old = this.fallen.get(q.id); if (old) physics.remove(old.p)
     const p = physics.addPerson({ position: { x: q.x, y: this.ground(q.x, q.z) + 0.03, z: q.z }, angle: q.a }), v = Math.min(e.speed, 16) * 0.85
     physics.fall(p, { velocity: { x: -Math.sin(c.a) * v, y: 1 + v * 0.16, z: -Math.cos(c.a) * v }, stunned: 60 }); this.fallen.set(q.id, { p, t: 0 })
   }

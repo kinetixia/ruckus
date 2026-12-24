@@ -47,7 +47,7 @@ export function kimpactModels(THREE, { look, PersonView, stride, place, cars, de
     return { group, view, spec, update(c, s, dt, far) {
       time += dt; view.from(far)
       if (shade.color !== c.color && !c.wreck) { shade.color = c.color; const p = look.paint(c.color); for (const b of view.body) if (b.material === 'paint') b.mesh.material = p }
-      if (c.wreck && !shade.burnt) { shade.burnt = true; for (const b of view.body) if (['paint', 'chrome', 'plate', 'eu', 'light', 'beam', 'red', 'glow', 'cloth', 'glass', 'cover'].includes(b.material)) { b.mesh.material = burnt; if (['glass', 'cover'].includes(b.material)) b.mesh.visible = false } }
+      if (c.wreck && !shade.burnt) { shade.burnt = true; for (const b of view.body) if (['paint', 'small', 'chrome', 'plate', 'eu', 'light', 'beam', 'red', 'glow', 'cloth', 'glass', 'cover'].includes(b.material)) { b.mesh.material = burnt; if (['glass', 'cover'].includes(b.material)) b.mesh.visible = false } }
       const p = physical?.(c)
       if (p) { const at = where(p); view.update(p.state, at.position, at.rotation, { ...p.input, lights: c.driver }) }
       else { roll += (c.v * dt) / spec.tire.radius; for (const w of state.wheels) { w.turn = roll; w.reach = w.mount.y + spec.comHeight - spec.tire.radius } view.update(state, { x: s.x, y: s.y + spec.comHeight, z: s.z }, { x: 0, y: Math.sin(s.a / 2), z: 0, w: Math.cos(s.a / 2) }, { brake: blue && c.v < 0.5 ? 1 : 0, lights: blue }) }

@@ -1,5 +1,11 @@
 # Changes
 
+## 0.2.1
+
+- Fits kimpact 0.4: its events, smoothed movement and lighter distant cars. kimpact 0.3 still works.
+- Town cars push others evenly at any frame rate.
+- Somebody who is run over twice no longer leaves a body behind in the physics.
+
 ## 0.2.0
 
 - `addRuckus` puts the whole town into a three.js game that already runs, with prompts, the police slip and a small map. It takes a cobblecat map and kimpact physics, and works without them.
