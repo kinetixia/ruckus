@@ -14,12 +14,9 @@
   },
   "scripts": {
     "build": "esbuild web/bundle.js --bundle --format=iife --global-name=Ruckus --target=es2020 --outfile=dist/ruckus.js",
-    "demo": "node demo/build.mjs",
     "test": "npm run build && node --test"
   },
   "devDependencies": {
-    "@dimforge/rapier3d-compat": "^0.21.0",
-    "esbuild": "^0.28.2",
-    "three": "^0.188.0"
+    "esbuild": "^0.28.2"
   }
 }

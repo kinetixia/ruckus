@@ -73,6 +73,7 @@ const job = town.doing(me)                            // job.at / job.takes for 
 - What a person does is in `does`: `walk stand look freeze flee call cower down`. Give at least freeze (hands up), call (phone) and flee their own animation, or the player cannot see what is going on.
 - `town.save()` is plain data, `town.load(data)` goes on exactly from there. Fixed steps and one seed make every run repeatable.
 - In three.js, `new TownView(THREE, scene, town)` from `ruckus/three.js` draws everybody, fire, smoke, pumps and blue lights: call `view.update(camera, dt)` after `town.step(dt)`. Your own models go in as `person(q)` and `car(c)`. With kimpact installed, `kimpactModels` from `ruckus/kimpact.js` gives you both, with hands up, phone and cowering.
+- With a cobblecat map, `adoptCars(city, town)` from `ruckus/cobblecat.js` turns its parked cars into real ones that can be stolen. Its first lines show how. Leave out `parkCars` then.
 - With kimpact: `on: (name, e) => name === 'crash' && town.impact(e.at.x, e.at.z, e.g * 15, me)`, and on `blast` throw things with `physics.blast`.
 
 ## 3b. Godot, Unity and other .NET engines
