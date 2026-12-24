@@ -1,0 +1,10 @@
+{
+  "name": "ruckus",
+  "displayName": "ruckus",
+  "version": "0.1.0",
+  "description": "City mechanics that know where they are: shops can be robbed, alleys hide you, petrol stations burn. With witnesses, police and consequences that hang together, for browser games and ordinary games.",
+  "author": { "name": "Kinetixia", "email": "kinetixia@proton.me" },
+  "repository": "https://github.com/kinetixia/ruckus",
+  "license": "MIT",
+  "keywords": ["gameplay", "open-world", "city", "police", "ai", "threejs", "godot", "unity"]
+}

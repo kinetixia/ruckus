@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="pl"><head><meta charset="utf-8"><title>ruckus: Bochnia po zmroku</title>
+<meta name="claude:search" content="Browser game demo of ruckus city mechanics on a map of Bochnia: robberies, witnesses who call, police that search by description, car theft, fire at the petrol station.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+:root{--night:#131b26;--slip:#dde6ea;--ink:#1a2532;--blue:#2f62ff;--red:#e5322d;--lamp:#ffb648;--soft:#93a3b1;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--night);color:#f2f5f7;font:500 16px/1.35 "Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+#view canvas{position:fixed;inset:0;display:block;touch-action:none}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:none}button:focus-visible{outline:3px solid var(--lamp);outline-offset:2px}
+[hidden]{display:none!important}
+/* The duty officer's slip: only what the police really know is coloured in. */
+#slip{position:fixed;left:max(12px,env(safe-area-inset-left));top:max(12px,env(safe-area-inset-top));width:212px;background:var(--slip);color:var(--ink);padding:9px 12px 11px;display:grid;grid-template-columns:58px 1fr;gap:2px 11px;border-top:6px solid #9fb0ba;box-shadow:0 5px 16px #0007;transform-origin:20% 0;transition:transform .25s}
+#slip.new{animation:drop .5s}@keyframes drop{0%{transform:translateY(-14px) rotate(-2.4deg)}60%{transform:rotate(.9deg)}}
+#slip.hot{border-color:var(--blue);animation:blink 1s steps(1) infinite}@keyframes blink{50%{border-color:var(--red)}}
+#slip b{grid-column:1/-1;font-size:16px;font-weight:700}#slip svg{grid-row:span 3;width:58px;height:104px}
+#slip p{margin:0;font-size:14px;line-height:1.3}#fit{font-weight:700}
+#ride{display:flex;align-items:center;gap:7px}#ride i{width:26px;height:13px;border-radius:6px 8px 2px 2px;box-shadow:inset 0 0 0 1.5px var(--ink)}
+.none{fill:none;stroke:#8496a1;stroke-width:1.6;stroke-dasharray:3 3}.known{stroke:var(--ink);stroke-width:1.6}
+#right{position:fixed;right:max(12px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top));display:grid;justify-items:end;gap:7px;text-shadow:0 1px 3px #000c}
+#map{width:148px;height:148px;border-radius:50%;box-shadow:0 0 0 3px #0c121a,0 5px 16px #0007;display:block}
+#purse{font-size:23px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}#loot,#clock{font-size:15px}
+#feed{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(max(18px,env(safe-area-inset-bottom)) + 128px);width:min(440px,calc(100vw - 32px));display:grid;gap:3px;justify-items:center;text-align:center;pointer-events:none;text-shadow:0 1px 4px #000,0 0 12px #000a;font-size:18px;font-weight:600}
+#feed span{transition:opacity .5s}
+#do{position:fixed;left:50%;transform:translateX(-50%);bottom:max(18px,env(safe-area-inset-bottom));display:grid;gap:6px;width:min(330px,calc(100vw - 32px))}
+#do button{display:flex;align-items:center;gap:10px;min-height:46px;padding:6px 14px;background:#131b26e6;text-align:left;border-radius:4px;position:relative;overflow:hidden}
+#do button:first-child{background:var(--lamp);color:#1d1406;font-weight:700}#do button.crime:first-child{background:var(--red);color:#fff}
+#do button:disabled,#do button.crime:first-child:disabled{background:#131b26b8;color:var(--soft);font-weight:500;cursor:default}
+#do kbd{font:inherit;font-weight:700;min-width:1.1em;text-align:center}#do small{margin-left:auto;font-size:14px;font-weight:500}
+#do .run{background:#131b26e6!important;color:#fff!important}#do .run i{position:absolute;inset:0 auto 0 0;background:var(--red);width:0;opacity:.8}#do .run>*{position:relative}#do .run i{position:absolute}
+#speed{position:fixed;right:22px;bottom:22px;font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;text-shadow:0 1px 4px #000}#speed small{font-size:15px;font-weight:500}
+#stick,#pedals{display:none}
+#cover{position:fixed;inset:0;z-index:5;background:var(--night);display:grid;place-content:center;justify-items:start;gap:16px;padding:28px max(24px,8vw)}
+#cover h1{margin:0;font-size:clamp(54px,15vw,120px);line-height:.95;letter-spacing:-.045em;font-weight:800;color:#fff;text-shadow:-.05em 0 0 var(--red),.05em 0 0 var(--blue)}
+#cover p{margin:0;max-width:34em;font-size:17px;color:#d6dee4}#cover p+p{color:var(--soft);font-size:15px}
+#bar{width:min(340px,70vw);height:5px;background:#26323f}#bar i{display:block;height:100%;width:0;background:var(--lamp)}
+#go{background:var(--lamp);color:#1d1406;font-weight:700;font-size:19px;padding:13px 30px;border-radius:4px}
+#credit{position:fixed;left:12px;bottom:4px;font-size:11px;color:#cfd8de;opacity:.75;text-shadow:0 1px 2px #000;pointer-events:none}
+@media(min-width:900px){#feed{bottom:auto;top:20px;font-size:20px}}
+@media(pointer:coarse){
+ #do kbd{display:none}#stick{display:block;position:fixed;left:18px;bottom:max(26px,env(safe-area-inset-bottom));width:118px;height:118px;border-radius:50%;background:#131b2680;box-shadow:inset 0 0 0 2px #ffffff40;touch-action:none}#stick i{position:absolute;left:34px;top:34px;width:50px;height:50px;border-radius:50%;background:#fffc}
+ .drive #pedals{display:flex;gap:10px;position:fixed;right:16px;bottom:max(26px,env(safe-area-inset-bottom))}#pedals button{width:70px;height:92px;border-radius:8px;background:#131b26c4;font-size:15px;font-weight:600}
+ .drive #speed{right:22px;bottom:136px}#credit{left:50%;transform:translateX(-50%);width:100%;text-align:center}
+}
+@media(max-width:560px){
+ #slip{width:186px;padding:7px 9px 8px;gap:1px 8px;grid-template-columns:46px 1fr}#slip svg{width:46px;height:84px}#slip b{font-size:15px}#map{width:112px;height:112px}
+ #do{bottom:160px;width:calc(100vw - 32px)}#feed{bottom:320px;font-size:17px}
+}
+@media(max-height:480px){#do{width:250px}#do button{min-height:44px}#feed{bottom:168px;font-size:16px}#map{width:104px;height:104px}}
+@media(prefers-reduced-motion:reduce){#slip.hot,#slip.new{animation:none}}
+</style></head><body>
+<div id="view"></div>
+<div id="slip"><b id="state">Policja nic nie wie</b>
+<svg viewBox="0 0 58 104" aria-hidden="true"><path id="s-hat" class="none" d="M19 13a10 10 0 0 1 20 0h5v3H19z"/><path id="s-face" class="none" d="M21 16h16v5a8 8 0 0 1-16 0z"/><path id="s-top" class="none" d="M23 32h12l11 4 4 25-7 1-3-14v16H18V48l-3 14-7-1 4-25z"/><path id="s-low" class="none" d="M18 65h22l-1 35h-8l-2-24-2 24h-8z"/></svg>
+<p id="fit"></p><p id="sum"></p><p id="ride"></p></div>
+<div id="right"><canvas id="map" width="296" height="296" aria-label="Mapa"></canvas><div id="purse"></div><div id="loot"></div><div id="clock"></div></div>
+<div id="feed" aria-live="polite"></div><div id="do"></div><div id="speed" hidden></div>
+<div id="stick"><i></i></div><div id="pedals"><button data-hold="brake">Hamuj</button><button data-hold="gas">Gaz</button></div>
+<div id="credit"></div>
+<div id="cover"><h1>ruckus</h1><p id="load">Wczytuję miasto</p><div id="bar"><i></i></div><p>Bochnia wieczorem. Każde miejsce wie, do czego się nadaje: sklep, warsztat, stacja, uliczka. Policja wie tylko to, co ktoś zobaczył i zgłosił.</p><p id="keys">Chodzisz klawiszami WASD, biegniesz z Shift, robisz rzeczy klawiszem E. Mysz obraca kamerę.</p><button id="go" hidden>Graj</button></div>
+<script type="module" src="game.js"></script></body></html>

@@ -1,0 +1,8 @@
+export { Town } from './town.js'
+export { Grid, WALL, FOOT, ROAD } from './grid.js'
+export { readPlaces, readHours, isOpen, kinds, kindOf } from './places.js'
+export { plan, links, quietPlaces } from './fit.js'
+export { acts } from './acts.js'
+export { huntMap, knownLook } from './police.js'
+export { gap, angleTo, turnTo } from './geo.js'
+export { words, say } from './words.js'
