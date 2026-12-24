@@ -1,8 +1,25 @@
-# ruckus
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/banner-still.webp">
+    <img src="docs/images/banner.webp" width="100%" alt="The six letters of ruckus stand masked in a police line-up. The letter c is red. When the searchlight comes, it turns round and is white like the others. Once the light is gone, it turns red again">
+  </picture>
+</p>
 
-City mechanics that know where they are. A shop can be robbed, a car park has cars to steal, an alley hides you, a petrol station burns. ruckus reads the map, decides what fits where, and makes sure the parts work together.
+<h1 align="center">City mechanics that know where they are</h1>
 
-For browser games, Godot, Unity and anything else that runs JavaScript or .NET.
+A shop can be robbed, a car park has cars to steal, an alley hides you, a petrol station burns. ruckus reads the map, decides what fits where, and makes sure the parts work together. For browser games, Godot, Unity and anything else that runs JavaScript or .NET.
+
+<p align="center">
+  <a href="#install"><strong>Install</strong></a> &nbsp;&nbsp;
+  <a href="#what-fits-where">What fits where</a> &nbsp;&nbsp;
+  <a href="#what-was-tested">Tested</a> &nbsp;&nbsp;
+  <a href="PRIVACY.md">Privacy</a> &nbsp;&nbsp;
+  <a href="docs/START-PL.md" lang="pl">Po&nbsp;polsku</a>
+</p>
+
+![At night in Bochnia: a patrol car round the corner lights up the houses in blue](docs/images/night.jpg)
+
+Taken in a test town. The town comes from cobblecat, cars and people from kimpact.
 
 ## Install
 
@@ -24,6 +41,8 @@ There is no star meter that fills up by magic. A crime becomes a case when a wit
 | your face | keep your distance until they forget |
 | nothing | walk away slowly |
 
+![The slip in the corner shows what the police know: a red jacket and dark trousers](docs/images/slip.jpg)
+
 Officers search where you could have gone in that time, look into alleys, and lose you in a crowd. At night you are the only one on the street, so a crowd is no help.
 
 ## What fits where
@@ -39,9 +58,11 @@ Officers search where you could have gone in that time, look into alleys, and lo
 | Workshop | new paint and plates |
 | Pawn shop, bar | sell the loot |
 | Petrol station | fuel, driving off without paying, leaks, fire, explosions |
-| Bistro, office | deliveries |
+| Restaurant, café | deliveries |
 
 Schools, clinics, hospitals and churches stay out of it.
+
+![A petrol station explodes](docs/images/fuel.jpg)
 
 Every mechanic leaves something for another one: loot needs a buyer, a stolen car needs a workshop. `links` finds the loose ends and says which place could close them.
 
@@ -63,7 +84,7 @@ Run them with `node src/cli.mjs`, or let Claude do it.
 
 ## With your map
 
-A map made by [cobblecat](https://github.com/kinetixia/cobblecat) works as it is. For any other game you describe the ground and the doors in a short file. Alleys and yards are found from the shape of the walls.
+A map made by cobblecat works as it is. For any other game you describe the ground and the doors in a short file. Alleys and yards are found from the shape of the walls.
 
 ```js
 import { Town } from './ruckus/index.js'
@@ -76,13 +97,15 @@ const offers = town.offers(me)          // what can be done here and now
 town.begin(me, offers[0])
 ```
 
-The engine draws nothing and has no dependencies. For three.js there is a ready view with people, cars, fire, smoke and blue lights, and it takes the cars and people of [kimpact](https://github.com/kinetixia/kimpact) if you have it. The whole town saves to plain data.
+The engine draws nothing and has no dependencies. For three.js there is a ready view with people, cars, fire, smoke and blue lights, and it takes the cars and people of kimpact if you have it. The whole town saves to plain data.
+
+[cobblecat](https://github.com/kinetixia/cobblecat) · [kimpact](https://github.com/kinetixia/kimpact)
 
 ## What was tested
 
 | | |
 | --- | --- |
-| Browser | a playable demo on a map of Bochnia, in Chromium |
+| Browser | played on a map of Bochnia, in Chromium |
 | Godot 4.4 with .NET | a robbery from the alarm to the arrest, without a window |
 | .NET 8 | the same engine in a console program |
 | Unity | written, never run |

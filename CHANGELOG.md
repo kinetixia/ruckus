@@ -7,4 +7,4 @@
 - Fuel leaks, fire that spreads, explosions, a fire crew.
 - Commands `plan`, `map`, `links`, `play`, `tune`, `install`, `bake`.
 - Engine for browser games, a view for three.js, models from kimpact, components for Godot and Unity.
-- Reads maps made by cobblecat.
+- Reads maps made by cobblecat and makes their parked cars real.

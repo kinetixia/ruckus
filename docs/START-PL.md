@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="images/banner-still.webp">
+  <img src="images/banner.webp" width="100%" alt="Sześć liter ruckus stoi w maskach na okazaniu. Czerwone c odwraca się, gdy nadchodzi światło, i jest białe jak reszta">
+</picture>
+
 # ruckus po polsku
 
 Mechaniki miasta, które wiedzą, gdzie są. Sklep można napaść, na parkingu stoją auta do ukradzenia, uliczka chowa przed policją, stacja benzynowa płonie. ruckus czyta mapę, dobiera do miejsc to, co pasuje, i pilnuje, żeby wszystko się ze sobą łączyło.
@@ -38,11 +43,13 @@ Dodaj `--lang pl`, a odpowiedzi będą po polsku.
 
 ## Twoja mapa
 
-Mapa z [cobblecat](https://github.com/kinetixia/cobblecat) działa od razu. W każdej innej grze wystarczy krótki plik z opisem podłoża i drzwi, który Claude napisze za ciebie. Auta i ludzie z [kimpact](https://github.com/kinetixia/kimpact) pasują bez przeróbek.
+Mapa z cobblecat działa od razu. W każdej innej grze wystarczy krótki plik z opisem podłoża i drzwi, który Claude napisze za ciebie. Auta i ludzie z kimpact pasują bez przeróbek.
+
+[cobblecat](https://github.com/kinetixia/cobblecat) · [kimpact](https://github.com/kinetixia/kimpact)
 
 ## Co sprawdzone
 
-- Przeglądarka: grywalne demo na mapie Bochni, w Chromium.
+- Przeglądarka: sprawdzone w grze na mapie Bochni, w Chromium.
 - Godot 4.4 z .NET: cały napad od alarmu do zatrzymania, bez okna.
 - Unity: napisane, ale nieuruchomione. Wersji dla Unreal nie ma.
 - Niesprawdzone: płynność na prawdziwych kartach graficznych i telefonach oraz miasta dużo większe niż pół kilometra.
