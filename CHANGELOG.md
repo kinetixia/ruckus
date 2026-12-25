@@ -1,5 +1,9 @@
 # Changes
 
+## 0.2.6
+
+- Reads the fences, walls and hedges of cobblecat 0.8. They stop people and the police, a garden behind them stays a garden, and nothing is planned where nobody can get in.
+
 ## 0.2.5
 
 - `bake` reads a map in sectors from cobblecat 0.7 (`build --sectors`).

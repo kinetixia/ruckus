@@ -143,3 +143,11 @@ test('a town of two by two kilometres is no problem', () => {
   const t = new Town({ grid: big, places: list, seed: 3 }), at = { x: 40, z: -70 }, near = t.places.filter(p => Math.abs(p.x - at.x) < 60 && Math.abs(p.z - at.z) < 60); assert.ok(near.length > 2); assert.deepEqual(t.around(at, 60), near)
   assert.deepEqual(huntMap(t, { hunt: new Array(200000).fill(0) }), []); const k = ground(t), hunt = new Array(k.open.length).fill(0), n = k.open.findIndex(v => v >= 0); hunt[n] = 0.5; assert.equal(huntMap(t, { hunt })[0].p, 1)
 })
+test('fences stop people, but a garden behind them is no house', () => {
+  const box = (name, tag, size, position, turn = 0) => ({ name, tag, surface: tag === 'road' ? 'Asphalt' : 'Pavement', box: size, position, rotation: [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)] }), base = [box('ground', 'ground', [80, 1, 80], [0, -0.5, 0]), box('road', 'road', [80, 1, 8], [0, -0.45, -30])]
+  const yard = (name, gate) => [box(name, 'building', [20, 1.8, 0.1], [0, 0.6, 20]), box(name, 'building', [20, 1.8, 0.1], [-10, 0.6, 10], Math.PI / 2), box(name, 'building', [20, 1.8, 0.1], [10, 0.6, 10], Math.PI / 2), ...(gate ? [box(name, 'building', [8.5, 1.8, 0.1], [-5.75, 0.6, 0]), box(name, 'building', [8.5, 1.8, 0.1], [5.75, 0.6, 0])] : [box(name, 'building', [20, 1.8, 0.1], [0, 0.6, 0])])]
+  const closed = Grid.fromSolids([...base, ...yard('fence')]), open = Grid.fromSolids([...base, ...yard('hedge', true)]), house = Grid.fromSolids([...base, ...yard('Building 1').map(o => ({ ...o, box: [o.box[0], 1.8, 0.8] }))]), joined = (g, a, b) => g.zones('run')[g.index(...a)] === g.zones('run')[g.index(...b)]
+  assert.ok(closed.free(0, 10)); assert.ok(!house.free(0, 10)); assert.ok(closed.closed.has(closed.index(0, 10))); assert.ok(!open.closed.has(open.index(0, 10))); assert.ok(joined(open, [0, 10], [0, -10])); assert.ok(!joined(closed, [0, 10], [0, -10]))
+  const slanted = Grid.fromSolids([...base, box('wall_3', 'building', [120, 2, 0.24], [0, 0.7, 10], 0.6)]); assert.ok(!joined(slanted, [0, 0], [0, 20]), 'no holes in a slanted wall')
+  const shop = [{ id: 's', kind: 'shop', at: [0, 0, 10], facing: [0, -1] }]; assert.equal(new Town({ grid: closed, places: shop }).plan.list.filter(f => f.place === 's').length, 0); assert.ok(new Town({ grid: open, places: shop }).plan.list.some(f => f.place === 's'))
+})

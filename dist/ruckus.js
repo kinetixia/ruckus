@@ -99,8 +99,8 @@ var Ruckus = (() => {
       return top;
     }
   };
-  function fillInside(kind, w, h) {
-    const seen = new Uint8Array(w * h);
+  function cutOff(kind, w, h) {
+    const seen = new Uint8Array(w * h), out2 = [];
     for (let n = 0; n < kind.length; n++) {
       if (seen[n] || kind[n] === WALL) continue;
       const part = [n];
@@ -114,9 +114,14 @@ var Ruckus = (() => {
           part.push(o);
         }
       }
-      if (!open) for (const m of part) kind[m] = WALL;
+      if (!open) for (const m of part) out2.push(m);
     }
+    return out2;
   }
+  function fillInside(kind, w, h) {
+    for (const n of cutOff(kind, w, h)) kind[n] = WALL;
+  }
+  var FENCE = /^(fence|wall|hedge|retaining_wall)([ _.\d]|$)/i;
   var Grid = class _Grid {
     constructor({ x0, z0, cell, w, h, kind, y = null }) {
       Object.assign(this, { x0, z0, cell, w, h, kind, y });
@@ -143,13 +148,13 @@ var Ruckus = (() => {
       }
       return new _Grid({ x0, z0, cell, w, h, kind, y: high ? y : null });
     }
-    /** From the collision boxes of a cobblecat map: { tag, surface, box, position, rotation }. */
+    /** From the collision boxes of a cobblecat map: { name, tag, surface, box, position, rotation }. */
     static fromSolids(solids, { cell = 1 } = {}) {
       let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
       const shape = solids.map((s) => {
         const [x, y2, z, w2] = s.rotation ?? [0, 0, 0, 1], X = [1 - 2 * (y2 * y2 + z * z), 2 * (x * y2 + w2 * z), 2 * (x * z - w2 * y2)], Y = [2 * (x * y2 - w2 * z), 1 - 2 * (x * x + z * z), 2 * (y2 * z + w2 * x)], Z = [2 * (x * z + w2 * y2), 2 * (y2 * z - w2 * x), 1 - 2 * (x * x + y2 * y2)], r = Math.hypot(s.box[0], s.box[1], s.box[2]) / 2;
         const tag = String(s.tag ?? "").toLowerCase().replace("smith", "");
-        return { s, X, Y, Z, r, building: tag === "building", prop: tag === "prop", road: tag === "road" && /asphalt|cobble|concrete/i.test(s.surface ?? "asphalt") };
+        return { s, X, Y, Z, r, building: tag === "building", fence: tag === "building" && FENCE.test(s.name ?? ""), prop: tag === "prop", road: tag === "road" && /asphalt|cobble|concrete/i.test(s.surface ?? "asphalt") };
       }).filter((o) => !o.prop);
       for (const { s, r, building } of shape) if (!building) {
         x0 = Math.min(x0, s.position[0] - r);
@@ -163,7 +168,7 @@ var Ruckus = (() => {
         const [px, py, pz] = o.s.position, [bw, bh, bd] = o.s.box, i1 = Math.min(w - 1, Math.floor((px + o.r - x0) / cell)), j1 = Math.min(h - 1, Math.floor((pz + o.r - z0) / cell));
         for (let j = Math.max(0, Math.floor((pz - o.r - z0) / cell)); j <= j1; j++) for (let i = Math.max(0, Math.floor((px - o.r - x0) / cell)); i <= i1; i++) {
           const dx = x0 + (i + 0.5) * cell - px, dz = z0 + (j + 0.5) * cell - pz, dy = (bh / 2 - o.Y[0] * dx - o.Y[2] * dz) / (o.Y[1] || 1);
-          if (Math.abs(dx * o.X[0] + dy * o.X[1] + dz * o.X[2]) <= bw / 2 + more && Math.abs(dx * o.Z[0] + dy * o.Z[1] + dz * o.Z[2]) <= bd / 2 + more) act(j * w + i, py + dy);
+          if (Math.abs(dx * o.X[0] + dy * o.X[1] + dz * o.X[2]) <= bw / 2 + (o.fence && bw > bd ? 0 : more) && Math.abs(dx * o.Z[0] + dy * o.Z[1] + dz * o.Z[2]) <= bd / 2 + (o.fence && bd >= bw ? 0 : more)) act(j * w + i, py + dy);
         }
       };
       for (const o of shape) if (!o.building) paint(o, (i, top) => {
@@ -172,12 +177,17 @@ var Ruckus = (() => {
           kind[i] = o.road ? ROAD : FOOT;
         }
       }, 0);
-      for (const o of shape) if (o.building) paint(o, (i) => {
+      for (const o of shape) if (o.building && !o.fence) paint(o, (i) => {
         kind[i] = WALL;
       }, 0.15);
       for (let i = 0; i < y.length; i++) if (y[i] === -Infinity) y[i] = 0;
       fillInside(kind, w, h);
-      return new _Grid({ x0, z0, cell, w, h, kind, y });
+      for (const o of shape) if (o.fence) paint(o, (i) => {
+        kind[i] = WALL;
+      }, Math.max(0.15, cell / 2 - Math.min(o.s.box[0], o.s.box[2]) / 2));
+      const grid = new _Grid({ x0, z0, cell, w, h, kind, y });
+      if (shape.some((o) => o.fence)) grid.closed = new Set(cutOff(kind, w, h));
+      return grid;
     }
     // Squares to the nearest wall, up to 6.
     measureRoom() {
@@ -414,7 +424,7 @@ var Ruckus = (() => {
       };
       for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
         const n = j * step * this.w + i * step;
-        if (this.kind[n] === WALL) continue;
+        if (this.kind[n] === WALL || this.closed?.has(n)) continue;
         open[j * w + i] = 1;
         if (this.kind[n] === ROAD) continue;
         const x = this.x(n), z = this.z(n);
@@ -1052,7 +1062,7 @@ var Ruckus = (() => {
     const gates = grid.gates(), starts = [...stations.map((p) => grid.nearest(p.x, p.z, "car", 30)), ...gates].filter((n) => n >= 0), carFrom = starts.length ? grid.spread(starts, "car") : null, all = [], none = [];
     for (const p of places) {
       const n = grid.nearest(p.x, p.z), k = kinds[p.kind], road = grid.nearest(p.x, p.z, "car", 60);
-      if (n < 0) {
+      if (n < 0 || grid.closed?.has(n)) {
         none.push({ id: p.id, kind: p.kind, why: "walled in" });
         continue;
       }

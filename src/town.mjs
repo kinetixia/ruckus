@@ -11,7 +11,7 @@ export function readSolids(buffer) {
   const v = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)
   if (buffer.length < 20 || v.getUint32(0, true) !== 0x46546c67) throw new Error('This is not a .glb file')
   const size = v.getUint32(12, true), doc = JSON.parse(new TextDecoder().decode(buffer.subarray(20, 20 + size))), out = []
-  for (const n of doc.nodes ?? []) if (n.extras?.box) out.push({ tag: n.extras.tag, surface: n.extras.surface, box: n.extras.box, position: n.translation ?? [0, 0, 0], rotation: n.rotation ?? [0, 0, 0, 1] })
+  for (const n of doc.nodes ?? []) if (n.extras?.box) out.push({ name: n.name, tag: n.extras.tag, surface: n.extras.surface, box: n.extras.box, position: n.translation ?? [0, 0, 0], rotation: n.rotation ?? [0, 0, 0, 1] })
   if (!out.length) throw new Error('This .glb has no collision boxes. Use the file that ends in -solid.glb')
   return out
 }

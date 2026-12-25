@@ -18,7 +18,7 @@ export function plan(grid, places, rules = {}) {
   const gates = grid.gates(), starts = [...stations.map(p => grid.nearest(p.x, p.z, 'car', 30)), ...gates].filter(n => n >= 0), carFrom = starts.length ? grid.spread(starts, 'car') : null, all = [], none = []
   for (const p of places) {
     const n = grid.nearest(p.x, p.z), k = kinds[p.kind], road = grid.nearest(p.x, p.z, 'car', 60)
-    if (n < 0) { none.push({ id: p.id, kind: p.kind, why: 'walled in' }); continue }
+    if (n < 0 || grid.closed?.has(n)) { none.push({ id: p.id, kind: p.kind, why: 'walled in' }); continue }
     const hide = hideFrom[n] / RUN, police = 12 + (carFrom && road >= 0 && Number.isFinite(carFrom[road]) ? carFrom[road] / DRIVE + Math.hypot(grid.x(road) - p.x, grid.z(road) - p.z) / 3.5 : 45), near = places.filter(q => q !== p && !kinds[q.kind].flat && Math.hypot(q.x - p.x, q.z - p.z) < 60), crowd = k.crowd + near.reduce((s, q) => s + kinds[q.kind].crowd * 0.15, 0)
     const ctx = { hide, police, crowd, road: road >= 0, kind: k }
     let any = false

@@ -26,9 +26,9 @@ class Heap {
   }
 }
 
-/** Houses are often only walls. What lies between them and cannot be reached is the inside, and counts as wall too. */
-export function fillInside(kind, w, h) {
-  const seen = new Uint8Array(w * h)
+// Everything that cannot be reached from a road or from the edge of the map.
+function cutOff(kind, w, h) {
+  const seen = new Uint8Array(w * h), out = []
   for (let n = 0; n < kind.length; n++) {
     if (seen[n] || kind[n] === WALL) continue
     const part = [n]; let open = false; seen[n] = 1
@@ -36,9 +36,14 @@ export function fillInside(kind, w, h) {
       const m = part[k], i = m % w; if (kind[m] === ROAD || i === 0 || i === w - 1 || m < w || m >= w * (h - 1)) open = true
       for (const o of [i && m - 1, i < w - 1 && m + 1, m - w, m + w]) if (o > 0 && o < kind.length && !seen[o] && kind[o] !== WALL) { seen[o] = 1; part.push(o) }
     }
-    if (!open) for (const m of part) kind[m] = WALL
+    if (!open) for (const m of part) out.push(m)
   }
+  return out
 }
+/** Houses are often only walls. What lies between them and cannot be reached is the inside, and counts as wall too. */
+export function fillInside(kind, w, h) { for (const n of cutOff(kind, w, h)) kind[n] = WALL }
+
+const FENCE = /^(fence|wall|hedge|retaining_wall)([ _.\d]|$)/i
 
 export class Grid {
   constructor({ x0, z0, cell, w, h, kind, y = null }) {
@@ -58,13 +63,13 @@ export class Grid {
     return new Grid({ x0, z0, cell, w, h, kind, y: high ? y : null })
   }
 
-  /** From the collision boxes of a cobblecat map: { tag, surface, box, position, rotation }. */
+  /** From the collision boxes of a cobblecat map: { name, tag, surface, box, position, rotation }. */
   static fromSolids(solids, { cell = 1 } = {}) {
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity
     const shape = solids.map(s => {
       const [x, y, z, w] = s.rotation ?? [0, 0, 0, 1], X = [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)], Y = [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)], Z = [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)], r = Math.hypot(s.box[0], s.box[1], s.box[2]) / 2
       const tag = String(s.tag ?? '').toLowerCase().replace('smith', '')
-      return { s, X, Y, Z, r, building: tag === 'building', prop: tag === 'prop', road: tag === 'road' && /asphalt|cobble|concrete/i.test(s.surface ?? 'asphalt') }
+      return { s, X, Y, Z, r, building: tag === 'building', fence: tag === 'building' && FENCE.test(s.name ?? ''), prop: tag === 'prop', road: tag === 'road' && /asphalt|cobble|concrete/i.test(s.surface ?? 'asphalt') }
     }).filter(o => !o.prop)
     for (const { s, r, building } of shape) if (!building) { x0 = Math.min(x0, s.position[0] - r); x1 = Math.max(x1, s.position[0] + r); z0 = Math.min(z0, s.position[2] - r); z1 = Math.max(z1, s.position[2] + r) }
     if (!(x1 > x0)) throw new Error('This map has no ground')
@@ -73,14 +78,17 @@ export class Grid {
       const [px, py, pz] = o.s.position, [bw, bh, bd] = o.s.box, i1 = Math.min(w - 1, Math.floor((px + o.r - x0) / cell)), j1 = Math.min(h - 1, Math.floor((pz + o.r - z0) / cell))
       for (let j = Math.max(0, Math.floor((pz - o.r - z0) / cell)); j <= j1; j++) for (let i = Math.max(0, Math.floor((px - o.r - x0) / cell)); i <= i1; i++) {
         const dx = x0 + (i + 0.5) * cell - px, dz = z0 + (j + 0.5) * cell - pz, dy = (bh / 2 - o.Y[0] * dx - o.Y[2] * dz) / (o.Y[1] || 1)
-        if (Math.abs(dx * o.X[0] + dy * o.X[1] + dz * o.X[2]) <= bw / 2 + more && Math.abs(dx * o.Z[0] + dy * o.Z[1] + dz * o.Z[2]) <= bd / 2 + more) act(j * w + i, py + dy)
+        if (Math.abs(dx * o.X[0] + dy * o.X[1] + dz * o.X[2]) <= bw / 2 + (o.fence && bw > bd ? 0 : more) && Math.abs(dx * o.Z[0] + dy * o.Z[1] + dz * o.Z[2]) <= bd / 2 + (o.fence && bd >= bw ? 0 : more)) act(j * w + i, py + dy)
       }
     }
     for (const o of shape) if (!o.building) paint(o, (i, top) => { if (top > y[i] - 0.02) { y[i] = Math.max(y[i], top); kind[i] = o.road ? ROAD : FOOT } }, 0)
-    for (const o of shape) if (o.building) paint(o, i => { kind[i] = WALL }, 0.15)
+    for (const o of shape) if (o.building && !o.fence) paint(o, i => { kind[i] = WALL }, 0.15)
     for (let i = 0; i < y.length; i++) if (y[i] === -Infinity) y[i] = 0
     fillInside(kind, w, h)
-    return new Grid({ x0, z0, cell, w, h, kind, y })
+    // Fences come after that, so a garden stays a garden. They are thinner than a square, so each is made just thick enough to have no holes.
+    for (const o of shape) if (o.fence) paint(o, i => { kind[i] = WALL }, Math.max(0.15, cell / 2 - Math.min(o.s.box[0], o.s.box[2]) / 2))
+    const grid = new Grid({ x0, z0, cell, w, h, kind, y }); if (shape.some(o => o.fence)) grid.closed = new Set(cutOff(kind, w, h)) // gardens without a way in
+    return grid
   }
 
   // Squares to the nearest wall, up to 6.
@@ -245,7 +253,7 @@ export class Grid {
     const at4 = c => { const out = []; for (let b = 0; b < step; b++) for (let a = 0; a < step; a++) { const x = (c % w) * step + a, y = Math.floor(c / w) * step + b; if (x < this.w && y < this.h && this.kind[y * this.w + x] !== WALL) out.push(y * this.w + x) } return out }
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
       const n = j * step * this.w + i * step
-      if (this.kind[n] === WALL) continue
+      if (this.kind[n] === WALL || this.closed?.has(n)) continue
       open[j * w + i] = 1
       if (this.kind[n] === ROAD) continue
       const x = this.x(n), z = this.z(n)
