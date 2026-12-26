@@ -20,6 +20,7 @@ const defaults = {
 }
 
 export class Town {
+  /** @param {{grid?:object,places?:object[]|object,rules?:object,seed?:number,hour?:number,day?:number,set?:object,like?:Town,study?:object}} [options] */
   constructor({ grid, places = [], rules = {}, seed = 1, hour = 14, day = 2, set = {}, like = null, study = null } = {}) {
     if (like) { grid = like.grid; rules = like.rules } // the same town once more, without working it all out again
     this.grid = grid instanceof Grid ? grid : grid.kind instanceof Uint8Array ? new Grid(grid) : Grid.load(grid)
@@ -144,7 +145,11 @@ export class Town {
   later(after, what, data) { this.plans.push({ at: this.time + after, what, data }) }
 
   /** Tell the town about a crime your own game made up: town.crime(me, { kind: 'shooting', level: 4, sight: 60, noise: 90 }). */
-  crime(me, { kind, level = 2, sight = 35, noise = 20, x = me.x, z = me.z } = {}) { this.tell('crime', { who: me.id, kind, x, z }); notice(this, me, { kind, level, sight, noise, x, z, all: true }) }
+  /**
+   * @param {any} me
+   * @param {{kind?:string,level?:number,sight?:number,noise?:number,x?:number,z?:number}} [options]
+   */
+  crime(me, { kind, level = 2, sight = 35, noise = 20, x = me.x, z = me.z } = {}) { this.tell('crime', { who: me.id, kind, x, z, level }); notice(this, me, { kind, level, sight, noise, x, z, all: true }) }
   /** Tell the town about a hard hit, for example from a crash in kimpact. `force` in kilonewtons. */
   impact(x, z, force, by) { impact(this, x, z, force, by) }
   ignite(x, z) { ignite(this, x, z) }
@@ -222,7 +227,25 @@ export class Town {
     { const due = this.plans.filter(p => p.at <= this.time); if (due.length) { this.plans = this.plans.filter(p => p.at > this.time); for (const p of due) this.happen(p) } }
     this.stepActs(dt); this.owners(); crowd(this, dt); stepPeople(this, dt); stepPolice(this, dt); stepFire(this, dt)
   }
+  // A resident managed by another plugin saw the incident. Capture appearance now,
+  // since the suspect may have moved or changed clothes before the witness calls.
+  witness(person, event, delay = 5) {
+    const me = this.who(event.who)
+    if (!me || !this.grid.sight(person.x, person.z, event.x, event.z)) return false
+    this.later(delay, 'resident', { person: person.id, who: me.id, kind: event.kind, level: event.level ?? 1,
+      x: event.x, z: event.z, top: me.top, bottom: me.bottom, hat: me.hat, face: !me.mask && gap(person,me)<8 })
+    return true
+  }
   happen({ what, data }) {
+    if (what === 'resident') {
+      const me = this.who(data.who)
+      if (!me) return
+      const c = openCase(this,me,{kind:data.kind,level:data.level,at:data})
+      know(this,c,data)
+      if (data.face) c.face=true
+      c.witnesses++
+      this.tell('report',{case:c.id,by:'witness',person:data.person})
+    }
     if (what === 'staffcall') { const me = this.who(data.who), p = this.byId.get(data.place); if (!me) return; const c = openCase(this, me, { kind: data.kind, level: acts[data.kind].weight, at: p }); c.place = p.id; know(this, c, data.look) ; this.tell('report', { case: c.id, by: 'staff', place: p.id }) }
     if (what === 'spark') ignite(this, data.x, data.z, data.by, 0.8)
     if (what === 'camera') { const me = this.who(data.who); if (me) { const c = openCase(this, me, { kind: data.kind, level: 1, at: data }); if (data.car) c.cars.push(data.car); this.tell('report', { case: c.id, by: 'camera' }) } }

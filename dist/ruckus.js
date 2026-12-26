@@ -24,22 +24,27 @@ var Ruckus = (() => {
     Grid: () => Grid,
     Host: () => Host,
     ROAD: () => ROAD,
+    Shift: () => Shift,
     Town: () => Town,
+    Traffic: () => Traffic,
     WALL: () => WALL,
     acts: () => acts,
     angleTo: () => angleTo,
     gap: () => gap,
     huntMap: () => huntMap,
     isOpen: () => isOpen,
+    jobs: () => jobs,
     kindOf: () => kindOf,
     kinds: () => kinds,
     knownLook: () => knownLook,
     links: () => links,
+    pair: () => pair,
     plan: () => plan,
     quietPlaces: () => quietPlaces,
     readHours: () => readHours,
     readPlaces: () => readPlaces,
     say: () => say,
+    solidTraffic: () => solidTraffic,
     turnTo: () => turnTo,
     words: () => words2
   });
@@ -1932,6 +1937,7 @@ var Ruckus = (() => {
     paints: ["#7d1f22", "#1f3350", "#b9bcbd", "#17181a", "#e6e5df", "#3d4a3a", "#6d2b1f", "#5b6770", "#c9a227", "#2f6f73"]
   };
   var Town = class {
+    /** @param {{grid?:object,places?:object[]|object,rules?:object,seed?:number,hour?:number,day?:number,set?:object,like?:Town,study?:object}} [options] */
     constructor({ grid, places = [], rules = {}, seed = 1, hour = 14, day = 2, set = {}, like = null, study = null } = {}) {
       if (like) {
         grid = like.grid;
@@ -2252,8 +2258,12 @@ var Ruckus = (() => {
       this.plans.push({ at: this.time + after2, what, data });
     }
     /** Tell the town about a crime your own game made up: town.crime(me, { kind: 'shooting', level: 4, sight: 60, noise: 90 }). */
+    /**
+     * @param {any} me
+     * @param {{kind?:string,level?:number,sight?:number,noise?:number,x?:number,z?:number}} [options]
+     */
     crime(me, { kind, level = 2, sight = 35, noise = 20, x = me.x, z = me.z } = {}) {
-      this.tell("crime", { who: me.id, kind, x, z });
+      this.tell("crime", { who: me.id, kind, x, z, level });
       notice(this, me, { kind, level, sight, noise, x, z, all: true });
     }
     /** Tell the town about a hard hit, for example from a crash in kimpact. `force` in kilonewtons. */
@@ -2431,7 +2441,35 @@ var Ruckus = (() => {
       stepPolice(this, dt);
       stepFire(this, dt);
     }
+    // A resident managed by another plugin saw the incident. Capture appearance now,
+    // since the suspect may have moved or changed clothes before the witness calls.
+    witness(person, event, delay = 5) {
+      const me = this.who(event.who);
+      if (!me || !this.grid.sight(person.x, person.z, event.x, event.z)) return false;
+      this.later(delay, "resident", {
+        person: person.id,
+        who: me.id,
+        kind: event.kind,
+        level: event.level ?? 1,
+        x: event.x,
+        z: event.z,
+        top: me.top,
+        bottom: me.bottom,
+        hat: me.hat,
+        face: !me.mask && gap(person, me) < 8
+      });
+      return true;
+    }
     happen({ what, data }) {
+      if (what === "resident") {
+        const me = this.who(data.who);
+        if (!me) return;
+        const c = openCase(this, me, { kind: data.kind, level: data.level, at: data });
+        know(this, c, data);
+        if (data.face) c.face = true;
+        c.witnesses++;
+        this.tell("report", { case: c.id, by: "witness", person: data.person });
+      }
       if (what === "staffcall") {
         const me = this.who(data.who), p = this.byId.get(data.place);
         if (!me) return;
@@ -2546,6 +2584,292 @@ var Ruckus = (() => {
   };
   var say = (lang, group, key) => words2[lang]?.[group]?.[key] ?? words2.en[group]?.[key] ?? key;
 
+  // web/traffic.js
+  function route({ line, width = 6, speedKph = 40, stops = [], lights = [] }, reverse) {
+    const path = reverse ? [...line].reverse() : line, parts = [];
+    let length = 0;
+    for (let i = 1; i < path.length; i++) {
+      const [x, y, z] = path[i - 1], [a, b, c] = path[i], size = Math.hypot(a - x, c - z);
+      if (size < 0.01) continue;
+      parts.push({ x, y, z, at: length, dx: (a - x) / size, dy: (b - y) / size, dz: (c - z) / size });
+      length += size;
+    }
+    if (!length) throw Error("Empty road");
+    return {
+      parts,
+      length,
+      limit: Math.min(33, Math.max(3, (Number(speedKph) || 40) / 3.6)),
+      offset: Math.min(1.7, width / 4),
+      stops,
+      lights
+    };
+  }
+  function locate(car, lane) {
+    const seg = lane.parts.findLast((s) => s.at <= car.at), { x, y, z, dx, dy, dz } = seg;
+    const d = car.at - seg.at;
+    Object.assign(car, {
+      x: x + dx * d - dz * lane.offset,
+      y: y + dy * d,
+      z: z + dz * d + dx * lane.offset,
+      angle: Math.atan2(-dx, -dz),
+      vx: dx * car.speed,
+      vz: dz * car.speed
+    });
+  }
+  var Traffic = class {
+    constructor(roads, { spacing = 50, max = 100 } = {}) {
+      this.time = 0;
+      this.lanes = [];
+      this.cars = [];
+      for (const road of roads) {
+        if (road.foot || road.line.length < 2 || this.cars.length >= max) continue;
+        const first = road.line[0], last = road.line.at(-1);
+        if (Math.hypot(first[0] - last[0], first[2] - last[2]) > 0.01) continue;
+        for (const reverse of road.oneway ? [false] : [false, true]) {
+          const lane = route(road, reverse), index = this.lanes.push(lane) - 1;
+          const n = Math.min(max - this.cars.length, Math.floor(lane.length / Math.max(9, spacing)));
+          for (let i = 0; i < n; i++) {
+            const car = {
+              lane: index,
+              at: (i + 0.45) * lane.length / n,
+              speed: 0,
+              waiting: 0,
+              stop: -1,
+              type: road.service ?? "car"
+            };
+            locate(car, lane);
+            this.cars.push(car);
+          }
+        }
+      }
+    }
+    step(dt, walkers = []) {
+      this.time += dt;
+      let first = 0;
+      for (let i = 0; i < this.cars.length; i++) {
+        const c = this.cars[i], lane = this.lanes[c.lane], wrap = (d) => (d + lane.length) % lane.length;
+        if (this.cars[i - 1]?.lane !== c.lane) first = i;
+        const lead = this.cars[i + 1]?.lane === c.lane ? this.cars[i + 1] : this.cars[first];
+        let gap2 = lead === c ? Infinity : wrap(lead.at - c.at) - 5.8;
+        for (const light of lane.lights)
+          if ((this.time + (light.phase ?? 0)) % 20 < 9) gap2 = Math.min(gap2, wrap(light.at - c.at));
+        if (c.stop >= 0 && wrap(c.at - lane.stops[c.stop]) > 5 && wrap(lane.stops[c.stop] - c.at) > 5) c.stop = -1;
+        for (let j = 0; j < lane.stops.length; j++) {
+          if (c.stop === j) continue;
+          const d = wrap(lane.stops[j] - c.at);
+          gap2 = Math.min(gap2, d);
+          if (d < 0.2) {
+            c.waiting = 4;
+            c.stop = j;
+          }
+        }
+        const dx = -Math.sin(c.angle), dz = -Math.cos(c.angle);
+        for (const p of walkers) {
+          const x = p.x - c.x, z = p.z - c.z, along = x * dx + z * dz;
+          if (along > 0 && Math.abs(z * dx - x * dz) < 1.45) gap2 = Math.min(gap2, along - 3.1);
+        }
+        c.waiting = Math.max(0, c.waiting - dt);
+        const target = c.waiting ? 0 : Math.min(lane.limit, Math.sqrt(Math.max(0, 7 * gap2)));
+        c.speed = Math.max(0, Math.min(c.speed + 2.2 * dt, Math.max(target, c.speed - 6 * dt), gap2 / dt));
+        c.at = wrap(c.at + c.speed * dt);
+        locate(c, lane);
+      }
+    }
+    save() {
+      return structuredClone({ time: this.time, cars: this.cars });
+    }
+    load(data) {
+      if (data.cars.some((c) => !this.lanes[c.lane])) throw Error("Roads changed");
+      this.time = data.time;
+      this.cars = structuredClone(data.cars);
+    }
+  };
+
+  // web/jobs.js
+  var jobs = {
+    courier: ["Odbierz paczk\u0119", "Dor\u0119cz przesy\u0142k\u0119"],
+    taxi: ["Zabierz pasa\u017Cera", "Dowie\u017A pasa\u017Cera"],
+    tow: ["Odbierz zg\u0142oszenie", "Odstaw auto do warsztatu"],
+    bus: ["Pocz\u0105tek kursu", "Przystanek", "P\u0119tla"],
+    wash: ["Odbierz klucze", "Umyj auto", "Oddaj klucze"],
+    market: ["Odbierz towar", "Rozstaw stoisko"],
+    pitch: ["Odbierz sprz\u0119t", "Dostarcz pi\u0142ki"],
+    garden: ["Odbierz sadzonki", "Posad\u017A drzewa"]
+  };
+  var Shift = class {
+    constructor(town) {
+      this.town = town;
+      this.done = 0;
+      this.active = null;
+    }
+    begin(kind, from, stops) {
+      if (this.active || !Object.hasOwn(jobs, kind) || jobs[kind].length !== stops.length) return false;
+      const points = [];
+      for (const target of stops) {
+        const p = this.town.places.find((p2) => p2.id === target && !p2.squares);
+        if (!p || !this.town.grid.path(from, p, "walk", 3e4)?.length) return false;
+        points.push({ id: p.id, x: p.x, z: p.z });
+        from = p;
+      }
+      this.active = { kind, points, index: 0 };
+      return true;
+    }
+    target() {
+      const a = this.active;
+      if (!a) return null;
+      return { ...a.points[a.index], label: jobs[a.kind][a.index] };
+    }
+    act(player) {
+      const t = this.target();
+      if (!t || Math.hypot(player.x - t.x, player.z - t.z) > 3 || !this.town.grid.sight(player.x, player.z, t.x, t.z))
+        return false;
+      const a = this.active;
+      if (++a.index === a.points.length) {
+        this.active = null;
+        this.done++;
+        this.town.earn(player, 15 + 5 * a.points.length, a.kind);
+        this.town.tell("delivery", { who: player.id, kind: a.kind, place: t.id });
+      }
+      return true;
+    }
+    save() {
+      return structuredClone({ active: this.active, done: this.done });
+    }
+    load(data) {
+      this.active = structuredClone(data.active);
+      this.done = data.done;
+    }
+  };
+
+  // web/peer.js
+  function pair() {
+    let connection, channel, last = 0, remote = null, localChannel = null, transport = null;
+    function receive(data, source) {
+      if (typeof data !== "string" || data.length > 180) return;
+      try {
+        const values = JSON.parse(data);
+        if (!Array.isArray(values) || values.length !== 5 || !values.every((v) => Number.isFinite(v) && Math.abs(v) < 1e6))
+          return;
+        const [x, z, angle, speed, phase] = values;
+        remote = { x, z, angle, speed, phase };
+        last = performance.now();
+        transport = source;
+      } catch {
+      }
+    }
+    function bind(c) {
+      channel = c;
+      c.onmessage = ({ data }) => receive(data, "webrtc");
+    }
+    function connect() {
+      if (!connection) {
+        connection = new RTCPeerConnection({ iceServers: [] });
+        connection.ondatachannel = (e) => bind(e.channel);
+      }
+      return connection;
+    }
+    function sameBrowser(id) {
+      if (typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id)) throw Error("Invalid local room");
+      localChannel?.close();
+      localChannel = new BroadcastChannel("ruckus-" + id);
+      localChannel.onmessage = ({ data }) => receive(data, "tabs");
+    }
+    async function local(desc) {
+      await connection.setLocalDescription(desc);
+      if (connection.iceGatheringState !== "complete")
+        await new Promise((resolve) => {
+          const done = () => {
+            clearTimeout(timer);
+            connection.onicegatheringstatechange = null;
+            resolve();
+          };
+          const timer = setTimeout(done, 4e3);
+          connection.onicegatheringstatechange = () => {
+            if (connection.iceGatheringState === "complete") done();
+          };
+        });
+      return JSON.stringify(connection.localDescription);
+    }
+    return {
+      tabs() {
+        const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+        sameBrowser(id);
+        return JSON.stringify({ type: "tabs", id });
+      },
+      async offer() {
+        bind(connect().createDataChannel("street", { ordered: false, maxRetransmits: 0 }));
+        return local(await connection.createOffer());
+      },
+      async accept(text) {
+        const d = JSON.parse(text);
+        if (d.type === "tabs") {
+          sameBrowser(d.id);
+          return "";
+        }
+        if (!["offer", "answer"].includes(d.type) || typeof d.sdp !== "string" || d.sdp.length > 2e4)
+          throw Error("Invalid invitation");
+        await connect().setRemoteDescription({ type: d.type, sdp: d.sdp });
+        return d.type === "offer" ? local(await connection.createAnswer()) : "";
+      },
+      send(p) {
+        const data = JSON.stringify([p.x, p.z, p.a, p.speed, p.phase]);
+        if (localChannel) localChannel.postMessage(data);
+        else if (channel?.readyState === "open" && channel.bufferedAmount < 2048) channel.send(data);
+      },
+      guests() {
+        return remote && performance.now() - last < 2e3 ? [remote] : [];
+      },
+      get transport() {
+        return remote && performance.now() - last < 2e3 ? transport : null;
+      },
+      close() {
+        connection?.close();
+        localChannel?.close();
+        localChannel = null;
+        remote = null;
+      }
+    };
+  }
+
+  // web/lanes.js
+  function solidTraffic(traffic, physics, { radius = 65 } = {}) {
+    const live = /* @__PURE__ */ new Map(), { R, world } = physics;
+    function release(i) {
+      const { body, collider } = live.get(i);
+      physics.forget(collider);
+      world.removeRigidBody(body);
+      live.delete(i);
+    }
+    return {
+      step(eye) {
+        traffic.cars.forEach((c, i) => {
+          const d = (eye.x - c.x) ** 2 + (eye.z - c.z) ** 2;
+          if (d > radius ** 2) {
+            if (live.has(i) && d > (radius + 6) ** 2) release(i);
+            return;
+          }
+          const p = { x: c.x, y: c.y + 0.7, z: c.z }, q = { x: 0, y: Math.sin(c.angle / 2), z: 0, w: Math.cos(c.angle / 2) };
+          if (!live.has(i)) {
+            const body = world.createRigidBody(
+              R.RigidBodyDesc.kinematicPositionBased().setTranslation(p.x, p.y, p.z).setRotation(q)
+            );
+            const collider = physics.describe(world.createCollider(R.ColliderDesc.cuboid(0.89, 0.64, 2.1), body), {
+              surface: "Metal"
+            });
+            live.set(i, { body, collider });
+          } else {
+            const { body } = live.get(i);
+            body.setNextKinematicTranslation(p);
+            body.setNextKinematicRotation(q);
+          }
+        });
+      },
+      dispose() {
+        for (const i of live.keys()) release(i);
+      }
+    };
+  }
+
   // web/host.js
   var does = (q) => q.role === "officer" ? "officer" : q.does;
   var Host = class {
@@ -2581,22 +2905,61 @@ var Ruckus = (() => {
       const t = this.town;
       return t.people.map((q) => {
         const s = t.shown(q);
-        return { id: q.id, does: does(q), x: s.x, y: s.y, z: s.z, a: s.a, speed: q.speed, top: q.top, bottom: q.bottom, tall: q.tall ?? 1.75 };
+        return {
+          id: q.id,
+          does: does(q),
+          x: s.x,
+          y: s.y,
+          z: s.z,
+          a: s.a,
+          speed: q.speed,
+          top: q.top,
+          bottom: q.bottom,
+          tall: q.tall ?? 1.75
+        };
       });
     }
     cars() {
       const t = this.town;
       return t.cars.map((c) => {
         const s = t.shown(c);
-        return { id: c.id, does: c.wreck ? "wreck" : c.siren > t.time ? "alarm" : c.role, x: s.x, y: s.y, z: s.z, a: s.a, speed: c.v, top: c.color, bottom: c.model, tall: 1.5 };
+        return {
+          id: c.id,
+          does: c.wreck ? "wreck" : c.siren > t.time ? "alarm" : c.role,
+          x: s.x,
+          y: s.y,
+          z: s.z,
+          a: s.a,
+          speed: c.v,
+          top: c.color,
+          bottom: c.model,
+          tall: 1.5
+        };
       });
     }
     fires() {
-      return this.town.fires.map((f) => ({ id: f.id, does: "fire", x: f.x, y: this.town.grid.height(f.x, f.z), z: f.z, a: 0, speed: f.size, top: "", bottom: "", tall: f.size }));
+      return this.town.fires.map((f) => ({
+        id: f.id,
+        does: "fire",
+        x: f.x,
+        y: this.town.grid.height(f.x, f.z),
+        z: f.z,
+        a: 0,
+        speed: f.size,
+        top: "",
+        bottom: "",
+        tall: f.size
+      }));
     }
     offers(id) {
       const t = this.town, me = t.who(id);
-      return me ? t.offers(me).map((o) => ({ id: o.id, text: say(this.lang, "acts", o.act) + (o.ready ? "" : ` (${say(this.lang, "why", o.why)})`), ready: o.ready, x: o.x, z: o.z })) : [];
+      return me ? t.offers(me).map((o) => ({
+        id: o.id,
+        text: say(this.lang, "acts", o.act) + (o.ready ? "" : ` (${say(this.lang, "why", o.why)})`),
+        ready: o.ready,
+        x: o.x,
+        z: o.z
+      })) : [];
     }
     begin(id, offer) {
       const me = this.town.who(id);
@@ -2608,7 +2971,18 @@ var Ruckus = (() => {
     }
     status(id) {
       const t = this.town, me = t.who(id), r = t.doing(me), c = t.wantedBy(me);
-      return { x: me.x, z: me.z, money: me.money, health: me.health, heat: t.heat(me), search: c?.state ?? "", car: me.car ?? "", doing: r?.act ?? "", part: r ? r.at / r.takes : 0, hour: t.hour };
+      return {
+        x: me.x,
+        z: me.z,
+        money: me.money,
+        health: me.health,
+        heat: t.heat(me),
+        search: c?.state ?? "",
+        car: me.car ?? "",
+        doing: r?.act ?? "",
+        part: r ? r.at / r.takes : 0,
+        hour: t.hour
+      };
     }
     crime(id, kind, level, sight, noise) {
       const me = this.town.who(id);
@@ -2627,6 +3001,7 @@ var Ruckus = (() => {
     }
     load(text) {
       this.town.load(JSON.parse(text));
+      this.heard.length = 0;
     }
   };
   return __toCommonJS(bundle_exports);

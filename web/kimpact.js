@@ -21,7 +21,7 @@ export function kimpactModels(THREE, { look, PersonView, stride, place, cars, de
   function person(q) {
     const n = [...q.id].reduce((s, c) => (s * 31 + c.charCodeAt(0)) >>> 0, 7), shape = q.shape ?? (q.role === 'officer' ? 0 : (q.long ? 1 : 0) + (n % 2 ? 2 : 0)), view = new PersonView(look, { ...bodies[shape], hair: hair[(n >> 2) % 4 === 3 ? 3 : shape], skin: SKIN, top: TOP, bottom: LOW, detail }), k = (q.tall ?? 1.75) / 1.76, own = { [TOP]: null, [LOW]: null, [SKIN]: null }
     const sentinel = new Map([TOP, LOW, SKIN].map(c => [new T.Color(c).getHexString(), c]))
-    for (const l of view.sets) for (const m of l) { const s = sentinel.get(m.material.color.getHexString()); if (s) m.material = own[s] ??= m.material.clone(); else if (![...sentinel.keys()].includes(m.material.color.getHexString()) && m.material.name === '') m.material = m.material }
+    for (const l of view.sets) for (const m of l) { const s = sentinel.get(m.material.color.getHexString()); if (s) m.material = own[s] ??= m.material.clone() }
     const head = view.bones[2], hat = new T.Group(), crown = new T.Mesh(dome, black), brim = new T.Mesh(peak, black); brim.position.set(0, 0.012, -0.085); crown.castShadow = true; hat.add(crown, brim); hat.position.set(0, 0.195, 0.004); hat.visible = false; head.add(hat)
     const phone = new T.Mesh(handy, black); phone.position.set(0.105, 0.115, -0.01); phone.visible = false; head.add(phone)
     let phase = n % 7, time = n % 9, mixed = {}, was = null

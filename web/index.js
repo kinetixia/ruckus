@@ -6,3 +6,8 @@ export { acts } from './acts.js'
 export { huntMap, knownLook } from './police.js'
 export { gap, angleTo, turnTo } from './geo.js'
 export { words, say } from './words.js'
+
+export { Traffic } from './traffic.js'
+export { Shift, jobs } from './jobs.js'
+export { pair } from './peer.js'
+export { solidTraffic } from './lanes.js'

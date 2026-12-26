@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { realpathSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import { mkdir, readFile, writeFile, readdir, cp } from 'node:fs/promises'
 import { join, resolve, relative } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -29,7 +31,18 @@ const here = f => new URL(f, import.meta.url)
 export async function main(argv, say = console.log, root = process.cwd()) {
   const { values: o, positionals: [cmd, where] } = parseArgs({ args: argv, allowPositionals: true, options: { town: { type: 'string' }, places: { type: 'string' }, solid: { type: 'string' }, dir: { type: 'string', default: '.ruckus' }, lang: { type: 'string', default: 'en' }, only: { type: 'string' }, runs: { type: 'string' }, for: { type: 'string', default: 'web' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } })
   if (o.help || !['plan', 'links', 'play', 'tune', 'map', 'bake', 'install'].includes(cmd)) { say(HELP); return o.help || !cmd ? 0 : 1 }
-  const dir = resolve(root, o.dir), keep = async (name, body) => { await mkdir(dir, { recursive: true }); await writeFile(join(dir, '.gitignore'), '*\n'); const f = join(dir, name); await writeFile(f, body); return relative(root, f) || f }, runs = o.runs === undefined ? undefined : Number(o.runs)
+  const dir = resolve(root, o.dir)
+  const keep = async (name, body) => {
+    await mkdir(dir, { recursive: true })
+    if (o.dir === '.ruckus') {
+      try { await writeFile(join(dir, '.gitignore'), '*\n', { flag: 'wx' }) }
+      catch (e) { if (e.code !== 'EEXIST') throw e }
+    }
+    const f = join(dir, name)
+    await writeFile(f, body)
+    return relative(root, f) || f
+  }
+  const runs = o.runs === undefined ? undefined : Number(o.runs)
   if (runs !== undefined && !(Number.isInteger(runs) && runs > 0 && runs <= 200)) throw new Error('--runs must be a whole number from 1 to 200')
   if (cmd === 'install') return install(resolve(root, where ?? '.'), o.for, say, root)
   const base = await openTown({ ...o, root, dir }), town = new Town(base), n = town.plan.list, name = p => `${p.id} (${word(o.lang, 'kinds', p.kind)})`
@@ -82,4 +95,9 @@ async function install(to, target, say, root) {
   }
   throw new Error('--for must be web, unity or godot')
 }
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href || process.env.RUCKUS_MAIN) main(process.argv.slice(2)).then(c => { process.exitCode = c }, e => { console.error(e.message); process.exitCode = 1 })
+function invokedDirectly() {
+  if (import.meta.main !== undefined) return import.meta.main
+  try { return !!process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url }
+  catch { return false }
+}
+if (invokedDirectly() || process.env.RUCKUS_MAIN) main(process.argv.slice(2)).then(c => { process.exitCode = c }, e => { console.error(e.message); process.exitCode = 1 })

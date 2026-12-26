@@ -23,12 +23,16 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), size = { Van: [2, 2.1, 5
 export function addRuckus(THREE, options) { return new Ruckus(THREE, options) }
 
 export class Ruckus {
+  /**
+   * @param {object} THREE
+   * @param {{scene:object,camera:object,player:object,town?:object,kimpact?:object,lang?:string,[key:string]:any}} options
+   */
   constructor(THREE, { scene, camera, player, front = '-z', town, read, city, physics, kimpact, look, detail = 0.45, clothes = {}, parked = 14, lang = 'en', money, hud = true, keys = true, on = {}, groundAt, person, car, rich, renderer, solid = 4, ...rest }) {
     if (!scene || !camera || !player) throw new Error('addRuckus needs scene, camera and player')
     if (player.walker) { if (!physics) throw new Error('A player from kimpact needs physics too'); player = walker(THREE, player, physics); player.read(); front = '-z' }
     Object.assign(this, { T: THREE, scene, camera, player, front, city, physics, on, solid, near: new Map(), moving: new Map(), fallen: new Map(), own: new Map(), input: { throttle: 0, brake: 0, steer: 0, handbrake: 0 }, off: [], news: [] })
     town ??= readScene(THREE, scene, { start: player.position, ...read, skip: [player.body?.view?.group ?? player, ...(read?.skip ?? [])] })
-    this.town = town instanceof Town ? town : new Town({ seed: (Date.now() % 1e6) + 1, ...town, ...rest })
+    this.town = town instanceof Town ? town : new Town({ seed: 1, ...town, ...rest })
     const t = this.town; this.ground = groundAt ?? (city ? (x, z) => city.groundAt(x, z)?.y ?? t.grid.height(x, z) : (x, z) => t.grid.height(x, z))
     this.yaw = new THREE.Vector3(); this.me = t.addPlayer({ ...clothes, ...(money !== undefined && { money }), x: player.position.x, z: player.position.z, a: this.#angle(player) })
     this.parked = city && (!t.cars.length || city.on) ? adoptCars(city, t) : null; if (!city && parked) t.parkCars(parked)

@@ -13,6 +13,11 @@ const ROADS = /(^|[^a-z])(road|street|asphalt|tarmac|carriageway|highway|jezdnia
  * skip: objects that move, such as the player and cars. kind(mesh) may answer 'road', 'foot', 'wall' or 'skip' for a mesh.
  * roads: [{ line: [[x, z], ...], width }] for a game whose ground is one piece. places: more places, or false for none from the scene.
  */
+/**
+ * @param {any} THREE
+ * @param {any} root
+ * @param {{start?:object,radius?:number,bounds?:number[],cell?:number,skip?:any[],kind?:Function,roads?:object[],places?:object[]}} [options]
+ */
 export function readScene(THREE, root, { start = { x: 0, y: 0, z: 0 }, radius = 220, bounds, cell = 1, skip = [], kind, roads = [], places = [] } = {}) {
   root.updateMatrixWorld(true)
   const [x0, z0, x1, z1] = bounds ?? around(THREE, root, start, radius, new Set(skip)), w = Math.ceil((x1 - x0) / cell), h = Math.ceil((z1 - z0) / cell)

@@ -120,3 +120,17 @@ Not tested yet: the frame rate on real graphics cards and phones, and towns much
 The ideas come from the genre. There are no names, characters, maps or sounds from other games in here.
 
 [Po polsku](docs/START-PL.md) · [Changes](CHANGELOG.md) · [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Sources and licences](NOTICE.md) · [MIT](LICENSE)
+
+## Local checks
+
+With Node.js 24, run `npm ci`, then `npm run lint`, `npm run types` and `npm test`. Run `npm run format` to apply Prettier to source and test files. The checks workflow is manual only.
+
+The declarations in `types/` mirror `web/`. Copy the matching declaration files alongside the JavaScript modules in a TypeScript game. Run `npm run types` after changing the web API.
+
+## Routes, work and peers
+
+Traffic follows closed polylines, offsets the two lanes, keeps spacing, stops at timed signals and yields to pedestrians. Lights and stops use distances in metres from the start of each directed lane. solidTraffic keeps nearby cars solid through kinematic bodies. Dispose the binding when leaving the map.
+
+Shift validates ordered destinations against the walking grid and awards one payment on completion. The eight job templates share this mechanic. Save and load both systems alongside Town. The optional pair helper exchanges avatar poses over a direct WebRTC data channel without an external signalling service. It sends no money, inventory or mission state.
+
+For a local test on the same origin, use pair().tabs() and pass its invitation to the second tab's accept method. This uses BroadcastChannel. The two tabs need to share the same browser storage partition. The transport getter identifies the most recent sender as tabs or webrtc.

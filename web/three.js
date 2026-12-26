@@ -7,6 +7,12 @@
 import { Crowd } from './crowd.js'
 
 export class TownView {
+  /**
+   * @param {any} THREE
+   * @param {any} scene
+   * @param {any} town
+   * @param {{person?:Function,car?:Function,groundAt?:Function,pumps?:boolean,lights?:boolean,own?:Function,renderer?:object,rich?:object}} [options]
+   */
   constructor(THREE, scene, town, { person, car, groundAt = (x, z) => town.grid.height(x, z), pumps = true, lights = true, own = () => false, renderer, rich } = {}) {
     Object.assign(this, { T: THREE, scene, town, groundAt, own }); const T = THREE
     this.makePerson = person; this.makeCar = car; this.rich = { people: [24, 10], cars: [28, 4], ...rich }; this.drawn = new Map(); this.time = 0
